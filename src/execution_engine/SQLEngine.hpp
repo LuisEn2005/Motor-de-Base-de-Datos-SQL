@@ -8,16 +8,16 @@
 // ============================================================
 
 #include "../lexer/lexer.h"
-#include "../parser/grammar.h"
-#include "../parser/parse_table.h"
-#include "../parser/parser.h"
-#include "../semantic/ast_builder.h"
-#include "../semantic/ast_printer.h"
-#include "../semantic/catalog.h"
-#include "../semantic/semantic_analyzer.h"
+#include "../parser_ll1/grammar.h"
+#include "../parser_ll1/parse_table.h"
+#include "../parser_ll1/parser.h"
+#include "../semantic_analyzer/ast_builder.h"
+#include "../semantic_analyzer/ast_printer.h"
+#include "../semantic_analyzer/catalog.h"
+#include "../semantic_analyzer/semantic_analyzer.h"
 #include "QueryExecutor.hpp"
 
-#include "../../storage/RecordManager.hpp"
+#include "../storage/RecordManager.hpp"
 
 #include <sstream>
 #include <string>

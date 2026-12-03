@@ -1,7 +1,7 @@
 #include "benchmark/ScanBenchmark.hpp"
 #include "demo/DemoEngine.hpp"
-#include "sql/executor/SQLEngine.hpp"
-#include "sql/semantic/catalog.h"
+#include "execution_engine/SQLEngine.hpp"
+#include "semantic_analyzer/catalog.h"
 #include "storage/RecordManager.hpp"
 
 #include <cstddef>

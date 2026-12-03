@@ -8,12 +8,12 @@
 // Soporta tanto Full Table Scan como Index Scan con B-Tree.
 // ============================================================
 
-#include "../semantic/ast.h"
-#include "../semantic/catalog.h"
-#include "../../storage/RecordManager.hpp"
-#include "../../storage/Tuple.hpp"
-#include "../../index/BTree.hpp"
-#include "../../index/KeyExtractor.hpp"
+#include "../semantic_analyzer/ast.h"
+#include "../semantic_analyzer/catalog.h"
+#include "../storage/RecordManager.hpp"
+#include "../storage/Tuple.hpp"
+#include "../index/BTree.hpp"
+#include "../index/KeyExtractor.hpp"
 
 #include <chrono>
 #include <cstdint>
