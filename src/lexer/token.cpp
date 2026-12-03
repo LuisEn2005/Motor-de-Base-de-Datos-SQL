@@ -11,6 +11,7 @@ std::string tokenTypeToString(TokenType type) {
         case TokenType::INTEGER_LITERAL: return "INTEGER_LITERAL";
         case TokenType::FLOAT_LITERAL:   return "FLOAT_LITERAL";
         case TokenType::STRING_LITERAL:  return "STRING_LITERAL";
+        case TokenType::BOOLEAN_LITERAL: return "BOOLEAN_LITERAL";
         case TokenType::EQUAL:          return "EQUAL";
         case TokenType::NOT_EQUAL:      return "NOT_EQUAL";
         case TokenType::LESS_THAN:      return "LESS_THAN";

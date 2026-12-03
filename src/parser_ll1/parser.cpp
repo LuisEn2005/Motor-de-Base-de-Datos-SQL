@@ -13,6 +13,7 @@ Terminal terminalFromToken(TokenType type) {
         case TokenType::INTEGER_LITERAL: return Terminal::INT;
         case TokenType::FLOAT_LITERAL:   return Terminal::FLOAT;
         case TokenType::STRING_LITERAL:  return Terminal::STRING;
+        case TokenType::BOOLEAN_LITERAL: return Terminal::BOOL;
         case TokenType::EQUAL:           return Terminal::EQ;
         case TokenType::NOT_EQUAL:       return Terminal::NEQ;
         case TokenType::LESS_THAN:       return Terminal::LT;

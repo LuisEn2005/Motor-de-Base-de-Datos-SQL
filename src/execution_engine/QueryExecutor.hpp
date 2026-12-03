@@ -50,6 +50,8 @@ inline std::string valueToString(const storage::Value& v)
             return std::to_string(x);
         else if constexpr (std::is_same_v<T, double>)
             return std::to_string(x);
+        else if constexpr (std::is_same_v<T, bool>)
+            return x ? "true" : "false";
         else
             return x;   // std::string
     }, v);
@@ -71,6 +73,8 @@ public:
     bool   isNum       = false;
     std::string strResult;
     bool   isStr       = false;
+    bool   boolValue   = false;   // valor de una columna o literal BOOLEAN
+    bool   isBool      = false;
 
     PredicateEvaluator(const storage::Tuple& t,
                        const sem::CatalogManager& cat,
@@ -102,6 +106,8 @@ public:
                 numResult = static_cast<double>(x); isNum = true; isStr = false;
             } else if constexpr (std::is_same_v<T, double>) {
                 numResult = x; isNum = true; isStr = false;
+            } else if constexpr (std::is_same_v<T, bool>) {
+                boolValue = x; isBool = true; isNum = false; isStr = false;
             } else {
                 strResult = x; isStr = true; isNum = false;
             }
@@ -113,6 +119,8 @@ public:
             numResult = std::stod(n.value); isNum = true; isStr = false;
         } else if (n.literalType == sem::DataType::FLOAT) {
             numResult = std::stod(n.value); isNum = true; isStr = false;
+        } else if (n.literalType == sem::DataType::BOOLEAN) {
+            boolValue = (n.value == "true"); isBool = true; isNum = false; isStr = false;
         } else {
             strResult = n.value; isStr = true; isNum = false;
         }
@@ -160,10 +168,17 @@ public:
                 case sem::BinaryOp::GE:  boolResult = l >= r; break;
                 default: boolResult = false;
             }
+        } else if (left.isBool && right.isBool) {
+            // El analizador semantico solo deja pasar = y <> entre BOOLEAN.
+            switch (n.op) {
+                case sem::BinaryOp::EQ:  boolResult = left.boolValue == right.boolValue; break;
+                case sem::BinaryOp::NEQ: boolResult = left.boolValue != right.boolValue; break;
+                default: boolResult = false;
+            }
         } else {
             boolResult = false;
         }
-        isNum = false; isStr = false;
+        isNum = false; isStr = false; isBool = false;
     }
 };
 

@@ -14,6 +14,7 @@ enum class TokenType {
     INTEGER_LITERAL,
     FLOAT_LITERAL,
     STRING_LITERAL,
+    BOOLEAN_LITERAL,   // TRUE / FALSE (value normalizado: "true" o "false")
 
     EQUAL,            // =
     NOT_EQUAL,        // <> o !=

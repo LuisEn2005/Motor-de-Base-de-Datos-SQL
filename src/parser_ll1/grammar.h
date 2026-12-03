@@ -15,7 +15,7 @@ namespace ll1 {
 // Terminales de la gramatica (uno por cada clase de token del lexer).
 enum class Terminal {
     SELECT, FROM, WHERE, AND, OR,
-    ID, INT, FLOAT, STRING,
+    ID, INT, FLOAT, STRING, BOOL,
     EQ, NEQ, LT, GT, LE, GE,
     COMMA, SEMI, STAR,
     END,                       // '$': fin de entrada
@@ -50,7 +50,7 @@ struct Production {
     std::vector<Symbol> rhs;
 };
 
-// Las 24 producciones, en el orden de docs/gramatica.md.
+// Las 25 producciones, en el orden de docs/gramatica.md.
 // El indice 0-based i corresponde a la produccion numero i + 1.
 const std::vector<Production>& productions();
 NonTerminal startSymbol();

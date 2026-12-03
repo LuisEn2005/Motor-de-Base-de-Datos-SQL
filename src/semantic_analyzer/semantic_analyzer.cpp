@@ -1,4 +1,9 @@
 #include "semantic_analyzer.h"
+#include <cerrno>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <unordered_set>
 
 namespace sem {
@@ -83,7 +88,26 @@ namespace sem {
     }
 
     void visit(LiteralNode& n) override {
-      // El tipo ya viene asignado desde el parser
+      // El tipo ya viene asignado desde el parser; aqui se valida que el valor sea representable.
+      // Sin esto, un literal enorme llegaria al ejecutor y std::stoll/std::stod lanzarian una excepcion.
+      if (n.literalType == DataType::INT) {
+        std::int64_t parsed = 0;
+        const char* first = n.value.data();
+        const char* last = first + n.value.size();
+        const auto res = std::from_chars(first, last, parsed);
+        if (res.ec != std::errc() || res.ptr != last) {
+          addError(n.line, n.column, SemanticErrorKind::LITERAL_OUT_OF_RANGE,
+              "El entero esta fuera del rango de INT (64 bits)", n.value);
+        }
+      } else if (n.literalType == DataType::FLOAT) {
+        char* end = nullptr;
+        errno = 0;
+        const double parsed = std::strtod(n.value.c_str(), &end);
+        if (errno == ERANGE || !std::isfinite(parsed) || end == n.value.c_str()) {
+          addError(n.line, n.column, SemanticErrorKind::LITERAL_OUT_OF_RANGE,
+              "El decimal esta fuera del rango de FLOAT", n.value);
+        }
+      }
     }
 
     void visit(BinaryExprNode& n) override {
@@ -102,7 +126,13 @@ namespace sem {
         if (isNumeric(lt) && isNumeric(rt)) {
           n.inferredType = DataType::BOOLEAN;
         } else if (lt == rt) {
-          n.inferredType = DataType::BOOLEAN;
+          if (lt == DataType::BOOLEAN && !isEquality(n.op)) {
+            addError(n.line, n.column, SemanticErrorKind::TYPE_MISMATCH,
+                "BOOLEAN solo admite los operadores = y <>", "BOOLEAN");
+            n.inferredType = DataType::UNKNOWN;
+          } else {
+            n.inferredType = DataType::BOOLEAN;
+          }
         } else {
           addError(n.line, n.column, SemanticErrorKind::TYPE_MISMATCH, 
               "Tipos incompatibles en comparacion", toString(lt) + " vs " + toString(rt));
