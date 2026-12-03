@@ -162,6 +162,24 @@ public:
     return *index_;
   }
 
+  [[nodiscard]] index::BTree& index()
+  {
+    requireLoaded();
+    return *index_;
+  }
+
+  [[nodiscard]] const storage::RecordManager& records() const
+  {
+    requireLoaded();
+    return *records_;
+  }
+
+  [[nodiscard]] storage::RecordManager& records()
+  {
+    requireLoaded();
+    return *records_;
+  }
+
 private:
   void requireLoaded() const
   {

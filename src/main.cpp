@@ -87,14 +87,21 @@ void printQueryResult(const db::sql::QueryResult& res)
     std::cout << '\n';
   }
   printSep();
-  std::cout << res.rows.size() << " fila(s)\n";
+  std::cout << res.rows.size() << " fila(s)";
+  if (!res.executionPlan.empty()) {
+    std::cout << " — Plan: " << res.executionPlan
+              << " | I/O: " << res.pageAccesses << " pag"
+              << " | Tiempo: " << std::fixed << std::setprecision(3)
+              << res.elapsedMs << " ms";
+  }
+  std::cout << "\n";
 }
 
 // ── Modo SQL interactivo ───────────────────────────────────────
 void runSQLMode(db::demo::DemoEngine& demo)
 {
   if (!demo.loaded()) {
-    std::cout << "Primero cargue datos con la opcion 1.\n";
+    std::cout << "Primero cargue datos con la opcion 1 del menu.\n";
     return;
   }
 
@@ -102,26 +109,21 @@ void runSQLMode(db::demo::DemoEngine& demo)
   sem::CatalogManager catalog;
   std::string catError;
   if (!catalog.loadFromFile("data/catalog.csv", catError)) {
-    // Si no encuentra el archivo, crear un catálogo mínimo en memoria
     std::string csvInline =
       "table_name,column_name,data_type,is_primary_key\n"
       "registros,id,INT,true\n"
       "registros,nombre,VARCHAR,false\n";
     catalog.loadFromString(csvInline, catError);
-    std::cout << "[aviso] catalog.csv no encontrado; usando catalogo minimo (registros: id, nombre).\n";
   }
 
-  // Obtener RecordManager del DemoEngine a través del index (solo lectura)
-  // Como RecordManager vive dentro del DemoEngine, creamos uno de demostración
-  // sincronizado con la vista del motor.
-  // Para el SQL interactivo usamos un RecordManager fresco que el executor pueda consultar.
-  // En Fase 3 se unificará el RecordManager en el motor central.
-  storage::RecordManager localRecords;
-
-  db::sql::SQLEngine engine(std::move(catalog), localRecords);
+  // Conectar con el RecordManager y el BTree del DemoEngine
+  db::sql::SQLEngine engine(std::move(catalog), demo.records(), &demo.index(), "id");
 
   std::cout << "\n=== SQL Server — modo interactivo ===\n"
-            << "Escribe una consulta SELECT y presiona Enter dos veces.\n"
+            << "Tabla disponible cargada: 'registros' (columnas: id, nombre)\n"
+            << "Consultas por 'id = X' usaran B-Tree Index Scan O(log n).\n"
+            << "Otras consultas usaran Full Table Scan O(n).\n"
+            << "Escribe tu consulta SELECT (termina con ';') y presiona Enter dos veces.\n"
             << "Escribe 'exit' para volver al menu principal.\n\n";
 
   std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');

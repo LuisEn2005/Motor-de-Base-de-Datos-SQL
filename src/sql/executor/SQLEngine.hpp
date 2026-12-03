@@ -36,11 +36,23 @@ class SQLEngine {
 public:
     // catalog: catálogo de tablas/columnas (puede cargarse desde archivo).
     // records: instancia del RecordManager del motor de almacenamiento.
-    SQLEngine(sem::CatalogManager catalog, storage::RecordManager& records)
+    // index: índice B-Tree opcional para búsquedas O(log n).
+    SQLEngine(sem::CatalogManager catalog,
+              storage::RecordManager& records,
+              const index::BTree* index = nullptr,
+              std::string indexedColumn = "id")
         : catalog_(std::move(catalog))
         , records_(records)
+        , index_(index)
+        , indexedColumn_(std::move(indexedColumn))
         , parseTable_(ll1::defaultParseTable())
     {}
+
+    void setIndex(const index::BTree* index, std::string indexedColumn = "id")
+    {
+        index_ = index;
+        indexedColumn_ = std::move(indexedColumn);
+    }
 
     // Ejecuta una consulta SQL y devuelve la respuesta.
     SQLResponse query(const std::string& sql)
@@ -90,7 +102,7 @@ public:
         }
 
         // ── 5. EJECUCIÓN ───────────────────────────────────────
-        QueryExecutor executor(catalog_, records_);
+        QueryExecutor executor(catalog_, records_, index_, indexedColumn_);
         resp.result = executor.execute(*buildResult.ast);
 
         if (!resp.result.ok) {
@@ -109,6 +121,8 @@ public:
 private:
     sem::CatalogManager      catalog_;
     storage::RecordManager&  records_;
+    const index::BTree*      index_{nullptr};
+    std::string              indexedColumn_{"id"};
     const ll1::ParseTable&   parseTable_;
 
     static std::string formatDiagnostics(const std::vector<Diagnostic>& diags)
