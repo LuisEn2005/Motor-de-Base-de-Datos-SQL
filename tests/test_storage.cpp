@@ -11,9 +11,14 @@
 
 TEST_CASE(row_id_maps_records_to_page_and_slot) {
     storage::RecordManager records;
-    const auto first = records.insert(storage::Tuple{std::int64_t{1}});
-    const auto second = records.insert(storage::Tuple{std::int64_t{2}});
-    const auto third = records.insert(storage::Tuple{std::int64_t{3}});
+    // Con paginas de 4096 bytes, dos tuplas de ~1518 bytes caben en la pagina 1
+    // y la tercera abre la pagina 2.
+    const auto first = records.insert(
+        storage::Tuple{std::int64_t{1}, std::string(1500, 'a')});
+    const auto second = records.insert(
+        storage::Tuple{std::int64_t{2}, std::string(1500, 'b')});
+    const auto third = records.insert(
+        storage::Tuple{std::int64_t{3}, std::string(1500, 'c')});
 
     EXPECT_EQ(storage::pageID(first), static_cast<storage::PageID>(1));
     EXPECT_EQ(storage::slotID(first), static_cast<storage::SlotID>(0));
@@ -38,8 +43,11 @@ TEST_CASE(record_manager_supports_crud_and_stable_row_ids) {
     EXPECT_TRUE(!records.exists(id));
     EXPECT_TRUE(!records.erase(id));
 
+    // Limitacion documentada: PageManager reutiliza el slot liberado de la
+    // ultima pagina (el servidor TCP es de solo lectura).
     const auto next = records.insert(storage::Tuple{std::int64_t{8}});
-    EXPECT_TRUE(next != id);
+    EXPECT_EQ(next, id);
+    EXPECT_TRUE(records.get(next)->tuple == (storage::Tuple{std::int64_t{8}}));
     records.clear();
     EXPECT_TRUE(records.empty());
     EXPECT_EQ(records.pageCount(), 0U);

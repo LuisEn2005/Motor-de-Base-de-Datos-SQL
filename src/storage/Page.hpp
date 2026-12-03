@@ -38,6 +38,16 @@ public:
         freeStart() + ENTRY_SIZE * slotCount() > m_bytes.size()) {
       throw std::runtime_error("Page: cabecera corrupta");
     }
+    for (std::size_t s = 0; s < slotCount(); ++s) {
+      const auto slot = static_cast<SlotID>(s);
+      const auto off = entryOffset(slot);
+      const auto len = entryLength(slot);
+      if (off == EMPTY) continue;
+      if (off < HEADER_SIZE ||
+          static_cast<std::size_t>(off) + len > freeStart()) {
+        throw std::runtime_error("Page: slot corrupto");
+      }
+    }
   }
 
   std::optional<SlotID> insert(const Buffer& bytes)
@@ -67,6 +77,10 @@ public:
     if (!isLive(slot)) return std::nullopt;
     const auto off = entryOffset(slot);
     const auto len = entryLength(slot);
+    const auto limit = m_bytes.size() - ENTRY_SIZE * slotCount();
+    if (off < HEADER_SIZE || static_cast<std::size_t>(off) + len > limit) {
+      throw std::runtime_error("Page: slot fuera de rango");
+    }
     return Buffer(m_bytes.begin() + off, m_bytes.begin() + off + len);
   }
 
