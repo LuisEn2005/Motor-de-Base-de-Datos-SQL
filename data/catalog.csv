@@ -1,4 +1,6 @@
 table_name,column_name,data_type,is_primary_key
+registros,id,INT,true
+registros,nombre,VARCHAR,false
 usuarios,id,INT,true
 usuarios,nombre,VARCHAR,false
 usuarios,edad,INT,false
