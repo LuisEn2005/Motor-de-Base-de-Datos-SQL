@@ -1,88 +1,95 @@
-# Motor de Base de Datos - Fase 1: Índices B-Tree
+# Motor de Base de Datos SQL en disco + servidor TCP concurrente
 
-Implementación en C++17 del almacenamiento e indexación de registros mediante
-un Árbol B. La fase busca comparar una búsqueda indexada `O(log n)` con un
-recorrido completo `O(n)`.
+Trabajo final de **Estructuras de Datos Avanzadas** (UNSA, Ciencia de la Computación).
+Servidor de base de datos relacional para sentencias `SELECT`, en C++17 sin bibliotecas externas:
+almacenamiento en páginas sobre disco, compilador SQL (lexer → parser LL(1) → AST → análisis
+semántico), motor de ejecución con índice B-Tree y servidor TCP multihilo (`db_server`) con su
+cliente interactivo (`db_client`).
 
-## Requisitos
+## Compilar y ejecutar
 
-- GCC o Clang con soporte para C++17.
-- GNU Make.
-- Linux, macOS o Windows mediante MinGW/WSL.
-
-No se usan bibliotecas externas para compilar las pruebas ni el benchmark.
-
-## Compilación y ejecución
+Requisitos: `g++` con C++17 y soporte de hilos, GNU Make, Linux.
 
 ```bash
-make
-./db_engine
+make server client seed     # compila db_server, db_client y db_seed
+./db_seed                   # crea data/tables/*.dat (estudiantes, cursos, matriculas)
+./db_server                 # escucha en 0.0.0.0:55432 (Ctrl+C para apagar)
+./db_client                 # en otra terminal: REPL, consultas terminadas en ';'
 ```
 
-El menú ejecuta el flujo completo: carga masiva, log y visualización de splits,
-y comparación entre Index Scan y Full Table Scan.
+Opciones útiles:
 
-## Pruebas automatizadas
+| Programa | Opciones |
+|---|---|
+| `db_server` | `--port/-p <puerto>`, `--host <ip>`, `--catalog <ruta>`, `--max-clients <n>`, `--quiet/-q` |
+| `db_client` | `[ip] [puerto]`, `--host`, `--port/-p`, `--query/-c "<sql>"` (una consulta y termina) |
+
+Ejemplo:
 
 ```bash
-make test
+./db_client -c "SELECT nombre, promedio FROM estudiantes WHERE promedio >= 19.5 AND activo = TRUE;"
 ```
 
-La suite usa las implementaciones reales de `RecordManager`, `RowID` y `BTree`.
-Incluye carga desordenada de 10 000 tuplas, claves duplicadas, carga vacía,
-splits de raíz, varios grados mínimos, validación independiente de ocupación y
-profundidad, y equivalencia entre Index Scan y Full Table Scan.
+La guía completa de la demostración (concurrencia, errores, desconexiones) está en
+[`docs/demo-guia.md`](docs/demo-guia.md).
 
-## Benchmark
+## Datos de prueba
 
-La ejecución predeterminada carga 100 000 registros y realiza 5 000 consultas:
+`db_seed` es determinista (semilla fija) y genera, en `data/tables/`:
+
+| Tabla | Filas | Páginas de 4 KiB |
+|---|---|---|
+| `estudiantes` | 1200 | 29 |
+| `cursos` | 1000 | 15 |
+| `matriculas` | 1500 | 22 |
+
+`data/catalog.csv` declara además otras tablas (`usuarios`, `productos`, …) que **no tienen archivo**:
+consultarlas devuelve un error de etapa `Ejecucion` sin afectar al servidor (el servidor avisa de
+ellas al arrancar). Los archivos `.dat` no se versionan; se regeneran con `./db_seed`.
+
+## Lenguaje soportado
+
+```sql
+SELECT * | col [, col ...] FROM tabla [WHERE condicion] ;
+```
+
+- Condiciones: comparaciones `=  <>  <  >  <=  >=` combinadas con `AND` / `OR`.
+- Tipos: `INT` (64 bits), `FLOAT`, `VARCHAR` (cadenas entre comillas simples) y `BOOLEAN` (`TRUE`/`FALSE`).
+- `INT` y `FLOAT` se comparan entre sí (el `INT` se promueve a `FLOAT`); `BOOLEAN` solo admite `=` y `<>`.
+- Los errores se clasifican por etapa: `Lexico`, `Sintactico`, `AST`, `Semantico`, `Ejecucion`.
+
+## Pruebas
 
 ```bash
-make benchmark
+make test     # 94 pruebas
+make asan     # las mismas con AddressSanitizer + UBSan
+make tsan     # las mismas con ThreadSanitizer (detecta data races)
 ```
 
-El tamaño y el grado mínimo se pueden ajustar con
-`ARGS="registros consultas grado"`:
+Cobertura principal: formato de páginas y serialización (`test_page`, `test_storage`,
+`test_table_scanner`), BOOLEAN de extremo a extremo (`test_sql_boolean`), ejecutor y evaluador
+(`test_executor`), protocolo y servidor (`test_network`), batería de integración sobre ≥ 1000 filas
+por tabla con un oráculo independiente y ≥ 5 clientes concurrentes (`test_integration_e5`) e
+índice B-Tree sobre disco (`test_index_disk_e6`).
 
-```bash
-make benchmark ARGS="20000 1000 32"
+## Estructura del repositorio
+
+```
+src/lexer, src/parser_ll1, src/semantic_analyzer   compilador SQL
+src/storage                                        páginas, registros, TableScanner (Fase 1 + E2)
+src/index                                          B-Tree e índices por clave primaria INT
+src/execution_engine                               ExpressionEvaluator, QueryExecutor, SQLEngine
+src/network                                        protocolo, TCPServer, formateador de respuestas
+src/server_main.cpp, client_main.cpp, seed_main.cpp, main.cpp
+tests/                                             suite propia (tests/test_framework.hpp)
+docs/                                              arquitectura, guía de demo e informe
 ```
 
-El benchmark inserta cada tupla serializada en páginas de `RecordManager`,
-asigna su RowID y registra
-la pareja clave–RowID mediante `BTree::insert`. Luego compara llamadas reales a
-`BTree::search` contra el recorrido de los registros devueltos por
-`RecordManager::scan`. El reporte muestra altura, tiempo de carga, tiempo de
-búsqueda, resultados y accesos a páginas lógicas. También compara el número
-de resultados y un checksum de los RowIDs; la ejecución falla si ambos métodos
-discrepan.
+`make` (sin argumentos) compila además `db_engine`, la demo original de la Fase 1 (carga masiva,
+visualización de splits y comparación Index Scan vs Full Table Scan en memoria) y
+`make benchmark` su benchmark.
 
-## Carga masiva integrada
+## Documentación
 
-`loadIndexedTuples` conecta los módulos de la fase en este orden:
-
-1. Extrae una clave `int64_t` de la columna indexada.
-2. Rechaza claves duplicadas antes de crear un registro.
-3. Almacena la tupla y obtiene el RowID asignado por `RecordManager`.
-4. Inserta la clave y el RowID en el B-Tree.
-5. Ejecuta `BTree::validate` al final y, opcionalmente, cada N intentos.
-
-El ejecutable usa `t=64` por defecto. Las pruebas también cubren `t=2`, `t=3`,
-`t=8` y `t=32`, comprobando que todos los nodos no raíz tengan entre `t-1` y
-`2t-1` claves y que todas las hojas terminen a la misma profundidad.
-
-## Diseño
-
-- Las páginas contienen 128 slots por defecto.
-- Cada slot almacena la representación binaria producida por `TupleSerializer`.
-- Un RowID de 64 bits codifica `PageID` en los 32 bits altos y `SlotID + 1` en
-  los 32 bits bajos.
-- Cada nodo del B-Tree se contabiliza como una página lógica del índice.
-- El grado predeterminado `t=64` permite hasta 127 claves y 128 hijos por nodo,
-  reduciendo la altura para cargas grandes.
-
-## Limpieza
-
-```bash
-make clean
-```
+- [`docs/architecture.md`](docs/architecture.md): arquitectura, concurrencia y protocolo.
+- [`docs/demo-guia.md`](docs/demo-guia.md): comandos para la demostración.
