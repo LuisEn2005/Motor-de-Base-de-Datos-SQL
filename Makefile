@@ -58,24 +58,24 @@ clean:
 SAN_THREAD  := -fsanitize=thread -g -O1
 SAN_ADDRESS := -fsanitize=address,undefined -g -O1
 
-$(TEST_TARGET): $(TEST_SOURCES) $(SQL_SOURCES) tests/test_framework.hpp \
+$(TEST_TARGET): $(TEST_SOURCES) $(SQL_SOURCES) $(NET_SOURCES) tests/test_framework.hpp \
                 $(INDEX_HEADERS) $(STORAGE_HEADERS) $(BENCHMARK_HEADERS) $(SQL_HEADERS)
 	mkdir -p build
-	$(CXX) $(CXXFLAGS) $(INCLUDES) -Itests $(TEST_SOURCES) $(SQL_SOURCES) -o $@
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -Itests $(TEST_SOURCES) $(SQL_SOURCES) $(NET_SOURCES) -o $@
 
 test: $(TEST_TARGET)
 	./$(TEST_TARGET)
 
 # Mismas pruebas con ThreadSanitizer (detecta data races)
-tsan: $(TEST_SOURCES) $(SQL_SOURCES) $(SQL_HEADERS) $(STORAGE_HEADERS) $(INDEX_HEADERS)
+tsan: $(TEST_SOURCES) $(SQL_SOURCES) $(NET_SOURCES) $(SQL_HEADERS) $(STORAGE_HEADERS) $(INDEX_HEADERS)
 	mkdir -p build
-	$(CXX) $(CXXFLAGS) $(SAN_THREAD) $(INCLUDES) -Itests $(TEST_SOURCES) $(SQL_SOURCES) -o build/tests_tsan
+	$(CXX) $(CXXFLAGS) $(SAN_THREAD) $(INCLUDES) -Itests $(TEST_SOURCES) $(SQL_SOURCES) $(NET_SOURCES) -o build/tests_tsan
 	./build/tests_tsan
 
 # Mismas pruebas con AddressSanitizer + UBSan (memoria y comportamiento indefinido)
-asan: $(TEST_SOURCES) $(SQL_SOURCES) $(SQL_HEADERS) $(STORAGE_HEADERS) $(INDEX_HEADERS)
+asan: $(TEST_SOURCES) $(SQL_SOURCES) $(NET_SOURCES) $(SQL_HEADERS) $(STORAGE_HEADERS) $(INDEX_HEADERS)
 	mkdir -p build
-	$(CXX) $(CXXFLAGS) $(SAN_ADDRESS) $(INCLUDES) -Itests $(TEST_SOURCES) $(SQL_SOURCES) -o build/tests_asan
+	$(CXX) $(CXXFLAGS) $(SAN_ADDRESS) $(INCLUDES) -Itests $(TEST_SOURCES) $(SQL_SOURCES) $(NET_SOURCES) -o build/tests_asan
 	./build/tests_asan
 
 # ── Servidor, cliente y datos de prueba (se completan en E2 y E4) ─
