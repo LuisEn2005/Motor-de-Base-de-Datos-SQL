@@ -38,9 +38,15 @@ public:
     // catalog: catálogo de tablas/columnas (puede cargarse desde archivo).
     // records: instancia del RecordManager del motor de almacenamiento.
     // index: índice B-Tree opcional para búsquedas O(log n).
-    // Modo DISCO (principal): cada tabla se lee de TableInfo::storage.
-    explicit SQLEngine(sem::CatalogManager catalog)
+    // Modo DISCO (principal): cada tabla se lee de TableInfo::storage y, si tiene
+    // clave primaria INT en disco, construye su indice B-Tree al iniciar.
+    explicit SQLEngine(sem::CatalogManager catalog,
+                       bool enableDiskIndexes = true,
+                       std::size_t indexDegree = 64)
         : catalog_(std::move(catalog))
+        , diskIndexes_(enableDiskIndexes
+                           ? index::buildTableIndexes(catalog_, indexDegree)
+                           : index::TableIndexMap{})
         , parseTable_(ll1::defaultParseTable())
     {}
 
@@ -86,6 +92,7 @@ public:
 
     // Acceso de solo lectura al catalogo (para agregar tablas en runtime)
     sem::CatalogManager& catalog() { return catalog_; }
+    const index::TableIndexMap& diskIndexes() const noexcept { return diskIndexes_; }
 
 private:
     SQLResponse run(const std::string& sql, const char*& stage) const
@@ -142,7 +149,7 @@ private:
         stage = "Ejecucion";
         const QueryExecutor executor = records_
             ? QueryExecutor(catalog_, *records_, index_, indexedColumn_)
-            : QueryExecutor(catalog_);
+            : QueryExecutor(catalog_, &diskIndexes_);
         resp.result = executor.execute(*buildResult.ast);
 
         if (!resp.result.ok) {
@@ -156,6 +163,7 @@ private:
     }
 
     sem::CatalogManager      catalog_;
+    index::TableIndexMap     diskIndexes_;
     storage::RecordManager*  records_{nullptr};
     const index::BTree*      index_{nullptr};
     std::string              indexedColumn_{"id"};

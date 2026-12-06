@@ -21,6 +21,7 @@
 #include "../storage/Tuple.hpp"
 #include "../index/BTree.hpp"
 #include "../index/KeyExtractor.hpp"
+#include "../index/TableIndex.hpp"
 
 #include <charconv>
 #include <chrono>
@@ -94,9 +95,10 @@ inline std::optional<std::int64_t> extractIndexKey(const sem::ExprNode* expr, co
 
 class QueryExecutor {
 public:
-    // Modo DISCO: las tablas se leen de TableInfo::storage.
-    explicit QueryExecutor(const sem::CatalogManager& catalog)
-        : catalog_(catalog) {}
+    // Modo DISCO: las tablas se leen de TableInfo::storage (con indice B-Tree opcional).
+    explicit QueryExecutor(const sem::CatalogManager& catalog,
+                           const index::TableIndexMap* diskIndexes = nullptr)
+        : catalog_(catalog), diskIndexes_(diskIndexes) {}
 
     // Modo LEGACY: tabla unica en memoria + indice opcional.
     QueryExecutor(const sem::CatalogManager& catalog,
@@ -149,12 +151,34 @@ public:
         };
 
         if (records_ == nullptr) {
-            // === DISCO: Full Table Scan con un lector propio de esta consulta ===
-            storage::TableScanner scanner(table->storage);
-            storage::Record record;
-            while (scanner.next(record)) consider(record.tuple);
-            result.executionPlan = "Full Table Scan (disco)";
-            result.pageAccesses = scanner.pageAccesses();
+            std::optional<std::int64_t> key;
+            const index::TableIndex* tableIndex = nullptr;
+            if (diskIndexes_ != nullptr && where) {
+                const auto it = diskIndexes_->find(table->name);
+                if (it != diskIndexes_->end()) {
+                    tableIndex = &it->second;
+                    key = extractIndexKey(where, tableIndex->columnName);
+                }
+            }
+
+            if (key && tableIndex != nullptr) {
+                result.executionPlan = "Index Scan (B-Tree, disco)";
+                const auto found = tableIndex->tree.search(*key);
+                result.pageAccesses = found.pageAccesses;
+                if (found.found) {
+                    if (auto rec = storage::TableScanner::readRecord(table->storage, found.rowId)) {
+                        ++result.pageAccesses;
+                        consider(rec->tuple);   // el WHERE completo se re-evalua
+                    }
+                }
+            } else {
+                // === DISCO: Full Table Scan con un lector propio de esta consulta ===
+                storage::TableScanner scanner(table->storage);
+                storage::Record record;
+                while (scanner.next(record)) consider(record.tuple);
+                result.executionPlan = "Full Table Scan (disco)";
+                result.pageAccesses = scanner.pageAccesses();
+            }
         } else {
             std::optional<std::int64_t> key;
             if (index_ != nullptr && where) key = extractIndexKey(where, indexedColumn_);
@@ -184,6 +208,7 @@ public:
 
 private:
     const sem::CatalogManager&     catalog_;
+    const index::TableIndexMap*    diskIndexes_{nullptr};
     const storage::RecordManager*  records_{nullptr};
     const index::BTree*            index_{nullptr};
     std::string                    indexedColumn_{"id"};
