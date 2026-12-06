@@ -13,6 +13,18 @@ namespace db::net {
 
 namespace detail {
 
+// Ancho visible en columnas de terminal: cuenta caracteres UTF-8 (no bytes), para que
+// "María" mida 5 y no 6 al alinear la tabla.
+inline std::size_t displayWidth(const std::string& text) {
+    std::size_t w = 0;
+    for (unsigned char c : text) {
+        if ((c & 0xC0) != 0x80) {
+            ++w;
+        }
+    }
+    return w;
+}
+
 inline void appendRepeated(std::string& out, char ch, std::size_t count) {
     out.append(count, ch);
 }
@@ -20,8 +32,9 @@ inline void appendRepeated(std::string& out, char ch, std::size_t count) {
 inline void appendPaddedCell(std::string& out, const std::string& text, std::size_t width) {
     out.push_back(' ');
     out.append(text);
-    if (text.size() < width) {
-        out.append(width - text.size(), ' ');
+    const std::size_t w = displayWidth(text);
+    if (w < width) {
+        out.append(width - w, ' ');
     }
     out.append(" |");
 }
@@ -76,11 +89,11 @@ inline std::string formatSQLResponse(const db::sql::SQLResponse& resp) {
     if (!res.columnNames.empty()) {
         std::vector<std::size_t> widths(res.columnNames.size(), 0);
         for (std::size_t i = 0; i < res.columnNames.size(); ++i) {
-            widths[i] = res.columnNames[i].size();
+            widths[i] = detail::displayWidth(res.columnNames[i]);
         }
         for (const auto& row : res.rows) {
             for (std::size_t i = 0; i < row.columns.size() && i < widths.size(); ++i) {
-                widths[i] = std::max(widths[i], row.columns[i].second.size());
+                widths[i] = std::max(widths[i], detail::displayWidth(row.columns[i].second));
             }
         }
 

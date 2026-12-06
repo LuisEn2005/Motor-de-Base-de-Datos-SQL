@@ -436,3 +436,26 @@ TEST_CASE(tcp_server_with_sql_engine_runs_concurrent_queries_and_clean_shutdown)
     EXPECT_TRUE(stopElapsed.count() < 2000);
     EXPECT_TRUE(!server.isRunning());
 }
+
+TEST_CASE(response_formatter_aligns_columns_by_characters_not_bytes) {
+    db::sql::SQLResponse resp;
+    resp.ok = true;
+    resp.result.ok = true;
+    resp.result.columnNames = {"nombre", "edad"};
+    db::sql::ResultRow a, b;
+    a.columns = {{"nombre", "María José Ñañez"}, {"edad", "25"}};
+    b.columns = {{"nombre", "Ana"}, {"edad", "18"}};
+    resp.result.rows = {a, b};
+    const std::string out = db::net::formatSQLResponse(resp);
+
+    // Todas las lineas de la tabla (separadores y filas) deben medir lo mismo en caracteres.
+    std::vector<std::size_t> widths;
+    std::size_t pos = out.find('\n') + 1;               // saltar "OK n ms"
+    while (pos < out.size() && (out[pos] == '+' || out[pos] == '|')) {
+        const std::size_t nl = out.find('\n', pos);
+        widths.push_back(db::net::detail::displayWidth(out.substr(pos, nl - pos)));
+        pos = nl + 1;
+    }
+    EXPECT_EQ(widths.size(), 6U);                       // sep, cabecera, sep, 2 filas, sep
+    for (std::size_t w : widths) EXPECT_EQ(w, widths.front());
+}
