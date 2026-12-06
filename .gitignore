@@ -44,3 +44,8 @@ env/
 # Sistema Operativo
 .DS_Store
 Thumbs.db
+
+# Ejecutables del trabajo final
+/db_server
+/db_client
+/db_seed

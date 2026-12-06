@@ -33,8 +33,11 @@ namespace sem {
       bool addColumn(const std::string& table, const std::string& name, DataType type,
           bool primaryKey, bool nullable, std::string& error);
 
-      bool loadFromFile(const std::string& path, std::string& error);
-      bool loadFromString(const std::string& text, std::string& error);
+      // tablesDir: carpeta donde viven los archivos .dat de cada tabla (por defecto data/tables).
+      bool loadFromFile(const std::string& path, std::string& error,
+          const std::string& tablesDir = "data/tables");
+      bool loadFromString(const std::string& text, std::string& error,
+          const std::string& tablesDir = "data/tables");
 
       const TableInfo*  findTable(const std::string& name) const;
       const ColumnInfo* findColumn(const std::string& table, const std::string& column) const;

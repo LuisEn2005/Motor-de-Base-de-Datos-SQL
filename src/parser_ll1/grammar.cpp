@@ -39,6 +39,7 @@ std::vector<Production> buildProductions() {
         /* 22 */ {N::VALUE,       {t(T::FLOAT)}},
         /* 23 */ {N::VALUE,       {t(T::STRING)}},
         /* 24 */ {N::VALUE,       {t(T::ID)}},
+        /* 25 */ {N::VALUE,       {t(T::BOOL)}},
     };
 }
 
@@ -62,6 +63,7 @@ std::string toString(Terminal x) {
         case T::INT:    return "int";
         case T::FLOAT:  return "float";
         case T::STRING: return "string";
+        case T::BOOL:   return "bool";
         case T::EQ:     return "=";
         case T::NEQ:    return "<>";
         case T::LT:     return "<";
@@ -110,6 +112,7 @@ std::string describe(Terminal x) {
         case T::INT:    return "entero";
         case T::FLOAT:  return "decimal";
         case T::STRING: return "cadena";
+        case T::BOOL:   return "booleano";
         case T::END:    return "fin de entrada";
         case T::EQ: case T::NEQ: case T::LT: case T::GT: case T::LE: case T::GE:
         case T::COMMA: case T::SEMI: case T::STAR:

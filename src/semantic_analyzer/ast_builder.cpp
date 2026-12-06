@@ -177,7 +177,7 @@ namespace sem {
         }
 
         ExprPtr value() {
-          int p = nextProduction(NonTerminal::VALUE);               // 21..24
+          int p = nextProduction(NonTerminal::VALUE);               // 21..25
           switch (p) {
             case 21: {
               const Token& t = expect(TokenType::INTEGER_LITERAL, "entero");
@@ -190,6 +190,10 @@ namespace sem {
             case 23: {
               const Token& t = expect(TokenType::STRING_LITERAL, "cadena");
               return std::make_unique<LiteralNode>(t.line, t.column, literalText(t), DataType::VARCHAR);
+            }
+            case 25: {
+              const Token& t = expect(TokenType::BOOLEAN_LITERAL, "booleano");
+              return std::make_unique<LiteralNode>(t.line, t.column, literalText(t), DataType::BOOLEAN);
             }
             default: {
               const Token& t = expect(TokenType::IDENTIFIER, "columna");

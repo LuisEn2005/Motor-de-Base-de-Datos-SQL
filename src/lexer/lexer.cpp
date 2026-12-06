@@ -99,9 +99,14 @@ std::optional<Token> Lexer::scanIdentifier(int startLine, int startColumn) {
         lexeme += advance();
     }
 
-    auto it = keywords.find(toUpper(lexeme));
+    const std::string upper = toUpper(lexeme);
+    auto it = keywords.find(upper);
     if (it != keywords.end()) {
         return Token{it->second, lexeme, lexeme, startLine, startColumn};
+    }
+    if (upper == "TRUE" || upper == "FALSE") {
+        return Token{TokenType::BOOLEAN_LITERAL, lexeme,
+                     upper == "TRUE" ? "true" : "false", startLine, startColumn};
     }
     return Token{TokenType::IDENTIFIER, lexeme, lexeme, startLine, startColumn};
 }

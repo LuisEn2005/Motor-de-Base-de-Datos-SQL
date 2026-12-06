@@ -1,4 +1,10 @@
 #include "semantic_analyzer.h"
+#include <cctype>
+#include <cerrno>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <unordered_set>
 
 namespace sem {
@@ -44,6 +50,7 @@ namespace sem {
           for (const auto& col : tableInfo->columns) {
             auto colNode = std::make_unique<ColumnNode>(item->line, item->column, col.name);
             colNode->inferredType = col.type;
+            colNode->ordinal = col.ordinal;
             newSelectList.push_back(std::move(colNode));
           }
         } else {
@@ -79,11 +86,39 @@ namespace sem {
             "La columna no pertenece a la tabla " + currentTable, n.columnName);
       } else {
         n.inferredType = colInfo->type;
+        n.ordinal = colInfo->ordinal;
       }
     }
 
     void visit(LiteralNode& n) override {
-      // El tipo ya viene asignado desde el parser
+      // El tipo ya viene asignado desde el parser; aqui se valida que el valor sea representable.
+      // Sin esto, un literal enorme llegaria al ejecutor y std::stoll/std::stod lanzarian una excepcion.
+      if (n.literalType == DataType::INT) {
+        std::int64_t parsed = 0;
+        const char* first = n.value.data();
+        const char* last = first + n.value.size();
+        const auto res = std::from_chars(first, last, parsed);
+        if (res.ec != std::errc() || res.ptr != last) {
+          addError(n.line, n.column, SemanticErrorKind::LITERAL_OUT_OF_RANGE,
+              "El entero esta fuera del rango de INT (64 bits)", n.value);
+        } else {
+          n.intValue = parsed;
+        }
+      } else if (n.literalType == DataType::FLOAT) {
+        char* end = nullptr;
+        errno = 0;
+        const double parsed = std::strtod(n.value.c_str(), &end);
+        if (errno == ERANGE || !std::isfinite(parsed) || end == n.value.c_str()) {
+          addError(n.line, n.column, SemanticErrorKind::LITERAL_OUT_OF_RANGE,
+              "El decimal esta fuera del rango de FLOAT", n.value);
+        } else {
+          n.floatValue = parsed;
+        }
+      } else if (n.literalType == DataType::BOOLEAN) {
+        std::string lower = n.value;
+        for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        n.boolValue = (lower == "true");
+      }
     }
 
     void visit(BinaryExprNode& n) override {
@@ -102,7 +137,13 @@ namespace sem {
         if (isNumeric(lt) && isNumeric(rt)) {
           n.inferredType = DataType::BOOLEAN;
         } else if (lt == rt) {
-          n.inferredType = DataType::BOOLEAN;
+          if (lt == DataType::BOOLEAN && !isEquality(n.op)) {
+            addError(n.line, n.column, SemanticErrorKind::TYPE_MISMATCH,
+                "BOOLEAN solo admite los operadores = y <>", "BOOLEAN");
+            n.inferredType = DataType::UNKNOWN;
+          } else {
+            n.inferredType = DataType::BOOLEAN;
+          }
         } else {
           addError(n.line, n.column, SemanticErrorKind::TYPE_MISMATCH, 
               "Tipos incompatibles en comparacion", toString(lt) + " vs " + toString(rt));

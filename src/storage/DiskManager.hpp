@@ -15,17 +15,29 @@ namespace storage {
 
 class DiskManager {
 public:
+  enum class OpenMode { ReadWriteCreate, ReadOnly };
+
   static constexpr std::size_t PAGE_SIZE = Page::DEFAULT_SIZE;
 
-  explicit DiskManager(const std::string& path) : m_path(path)
+  explicit DiskManager(const std::string& path,
+                       OpenMode mode = OpenMode::ReadWriteCreate)
+    : m_path(path), m_mode(mode)
   {
-    { std::ofstream create(path, std::ios::binary | std::ios::app); }
-    m_file.open(path, std::ios::binary | std::ios::in | std::ios::out);
+    if (m_mode == OpenMode::ReadWriteCreate) {
+      { std::ofstream create(path, std::ios::binary | std::ios::app); }
+      m_file.open(path, std::ios::binary | std::ios::in | std::ios::out);
+    } else {
+      m_file.open(path, std::ios::binary | std::ios::in);
+    }
     if (!m_file) {
       throw std::runtime_error("DiskManager: no se pudo abrir " + path);
     }
     m_file.seekg(0, std::ios::end);
-    const auto bytes = static_cast<std::size_t>(m_file.tellg());
+    const auto endPos = m_file.tellg();
+    if (endPos < 0 || !m_file) {
+      throw std::runtime_error("DiskManager: no se pudo leer tamaño de " + path);
+    }
+    const auto bytes = static_cast<std::size_t>(endPos);
     if (bytes % PAGE_SIZE != 0) {
       throw std::runtime_error("DiskManager: tamaño de archivo corrupto");
     }
@@ -48,6 +60,9 @@ public:
 
   void writePage(PageID id, const Page& page)
   {
+    if (m_mode == OpenMode::ReadOnly) {
+      throw std::logic_error("DiskManager: abierto en solo lectura");
+    }
     if (id == INVALID_PAGE_ID || id > m_pageCount + 1) {
       throw std::out_of_range("DiskManager: PageID invalido o con hueco");
     }
@@ -65,6 +80,9 @@ public:
 
   void reset()
   {
+    if (m_mode == OpenMode::ReadOnly) {
+      throw std::logic_error("DiskManager: abierto en solo lectura");
+    }
     m_file.close();
     { std::ofstream truncate(m_path, std::ios::binary | std::ios::trunc); }
     m_file.clear();
@@ -83,6 +101,7 @@ private:
   }
 
   std::string m_path;
+  OpenMode m_mode{OpenMode::ReadWriteCreate};
   std::fstream m_file;
   std::size_t m_pageCount{0};
 };

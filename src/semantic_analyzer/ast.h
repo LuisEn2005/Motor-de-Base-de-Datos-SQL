@@ -1,6 +1,7 @@
 #ifndef AST_H
 #define AST_H
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -71,6 +72,7 @@ namespace sem {
   class ColumnNode : public ExprNode {
     public:
       std::string columnName;
+      int ordinal = -1; // Decoracion: posicion de la columna en la tupla (la fija el analizador)
       ColumnNode(int l, int c, std::string name) : ExprNode(l, c), columnName(std::move(name)) {}
       NodeKind kind() const override { return NodeKind::COLUMN; }
       void accept(AstVisitor& v) override { v.visit(*this); }
@@ -80,6 +82,10 @@ namespace sem {
     public:
       std::string value;
       DataType literalType;
+      // Decoracion: valor ya convertido (lo fija el analizador); el ejecutor no vuelve a parsear texto.
+      std::int64_t intValue = 0;
+      double floatValue = 0.0;
+      bool boolValue = false;
       LiteralNode(int l, int c, std::string val, DataType type) 
         : ExprNode(l, c), value(std::move(val)), literalType(type) { this->inferredType = type; }
       NodeKind kind() const override { return NodeKind::LITERAL; }

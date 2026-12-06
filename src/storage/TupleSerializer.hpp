@@ -6,6 +6,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace storage {
@@ -52,8 +53,14 @@ private:
   enum class ValueType : std::uint8_t {
     Int64 = 0,
     Double = 1,
-    String = 2
+    String = 2,
+    Bool = 3
   };
+
+  // Hace falta para que un tipo nuevo en Value falle al COMPILAR en vez de
+  // serializarse sin escribir ningun byte.
+  template <typename>
+  static constexpr bool kAlwaysFalse = false;
 
   static void writeUint32(
     Buffer& buffer,
@@ -147,6 +154,16 @@ private:
             current.begin(),
             current.end());
         }
+        else if constexpr (std::is_same_v<T, bool>) {
+          buffer.push_back(
+            static_cast<std::uint8_t>(ValueType::Bool));
+
+          buffer.push_back(current ? 1 : 0);
+        }
+        else {
+          static_assert(kAlwaysFalse<T>,
+            "TupleSerializer: tipo de Value sin serializacion");
+        }
       },
       value);
   }
@@ -187,6 +204,18 @@ private:
       offset += size;
 
       return value;
+    }
+
+    case ValueType::Bool: {
+      ensureAvailable(buffer, offset, 1);
+
+      const auto byte = buffer[offset++];
+      if (byte > 1) {
+        throw std::runtime_error(
+          "TupleSerializer: invalid boolean value");
+      }
+
+      return byte == 1;
     }
 
     default:
