@@ -108,7 +108,8 @@ namespace sem {
     return true;
   }
 
-  bool CatalogManager::loadFromFile(const std::string& path, std::string& error) {
+  bool CatalogManager::loadFromFile(const std::string& path, std::string& error,
+      const std::string& tablesDir) {
     std::ifstream file(path);
     if (!file.is_open()) {
       error = "No se pudo abrir el archivo: " + path;
@@ -117,10 +118,11 @@ namespace sem {
 
     std::stringstream buffer;
     buffer << file.rdbuf();
-    return loadFromString(buffer.str(), error);
+    return loadFromString(buffer.str(), error, tablesDir);
   }
 
-  bool CatalogManager::loadFromString(const std::string& text, std::string& error) {
+  bool CatalogManager::loadFromString(const std::string& text, std::string& error,
+      const std::string& tablesDir) {
     std::istringstream file(text);
     std::string line;
     bool isFirstLine = true;
@@ -169,7 +171,7 @@ namespace sem {
       }
 
       if (tables.find(tName) == tables.end()) {
-        if (!addTable(tName, "data/tables/" + tName + ".dat", error)) {
+        if (!addTable(tName, tablesDir + "/" + tName + ".dat", error)) {
           return false;
         }
       }

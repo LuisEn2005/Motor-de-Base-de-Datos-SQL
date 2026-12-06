@@ -2,19 +2,27 @@
 
 // ============================================================
 // QueryExecutor.hpp
-// Conecta el plan validado (SelectStmtNode del analizador
-// semántico) con el motor de almacenamiento (RecordManager +
-// BTree) para producir resultados reales.
-// Soporta tanto Full Table Scan como Index Scan con B-Tree.
+// Ejecuta el plan validado (SelectStmtNode decorado por el
+// analizador semantico). Dos modos:
+//
+//  * DISCO (principal): lee la tabla del catalogo con TableScanner
+//    (un lector privado por consulta, sin locks). Es lo que usara
+//    el servidor concurrente.
+//  * LEGACY (demo): RecordManager en memoria + indice B-Tree opcional.
+//
+// El WHERE se evalua con ExpressionEvaluator (sin estado).
 // ============================================================
 
+#include "ExpressionEvaluator.hpp"
 #include "../semantic_analyzer/ast.h"
 #include "../semantic_analyzer/catalog.h"
 #include "../storage/RecordManager.hpp"
+#include "../storage/TableScanner.hpp"
 #include "../storage/Tuple.hpp"
 #include "../index/BTree.hpp"
 #include "../index/KeyExtractor.hpp"
 
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -32,318 +40,153 @@ struct ResultRow {
 struct QueryResult {
     std::vector<std::string>  columnNames;   // encabezado
     std::vector<ResultRow>    rows;
-    std::string               error;         // vacío si todo OK
+    std::string               error;         // vacio si todo OK
     bool                      ok = false;
     std::string               executionPlan; // "Index Scan (B-Tree)" o "Full Table Scan"
     std::size_t               pageAccesses = 0;
     double                    elapsedMs = 0.0;
 };
 
-// ----------------------------------------------------------------
-// Convierte un Value de Tuple a string para mostrar
-// ----------------------------------------------------------------
+// Convierte un Value a texto para mostrar. FLOAT usa la representacion
+// mas corta que recupera el mismo double (1.5 -> "1.5", 100.0 -> "100.0").
 inline std::string valueToString(const storage::Value& v)
 {
     return std::visit([](const auto& x) -> std::string {
         using T = std::decay_t<decltype(x)>;
-        if constexpr (std::is_same_v<T, std::int64_t>)
+        if constexpr (std::is_same_v<T, std::int64_t>) {
             return std::to_string(x);
-        else if constexpr (std::is_same_v<T, double>)
-            return std::to_string(x);
-        else if constexpr (std::is_same_v<T, bool>)
+        } else if constexpr (std::is_same_v<T, double>) {
+            char buf[64];
+            const auto res = std::to_chars(buf, buf + sizeof(buf), x);
+            std::string s(buf, res.ptr);
+            if (s.find_first_of(".en") == std::string::npos) s += ".0"; // entero, no inf/nan/exp
+            return s;
+        } else if constexpr (std::is_same_v<T, bool>) {
             return x ? "true" : "false";
-        else
+        } else {
             return x;   // std::string
+        }
     }, v);
 }
 
-// ----------------------------------------------------------------
-// Evalúa un predicado WHERE sobre una Tuple.
-// Devuelve true si la tupla pasa el filtro.
-// ----------------------------------------------------------------
-class PredicateEvaluator : public sem::AstVisitor {
-public:
-    const storage::Tuple& tuple;
-    const sem::CatalogManager& catalog;
-    const std::string& tableName;
-
-    // resultado de la evaluación del nodo actual
-    bool   boolResult  = true;
-    double numResult   = 0.0;
-    bool   isNum       = false;
-    std::string strResult;
-    bool   isStr       = false;
-    bool   boolValue   = false;   // valor de una columna o literal BOOLEAN
-    bool   isBool      = false;
-
-    PredicateEvaluator(const storage::Tuple& t,
-                       const sem::CatalogManager& cat,
-                       const std::string& tbl)
-        : tuple(t), catalog(cat), tableName(tbl) {}
-
-    // Obtiene el valor de una columna de la tupla por nombre
-    // storage::Tuple = std::vector<Value>, indexado por orden de columna en el catálogo
-    std::optional<storage::Value> columnValue(const std::string& colName) const {
-        const sem::TableInfo* tbl = catalog.findTable(tableName);
-        if (!tbl) return std::nullopt;
-        auto it = tbl->columnIndex.find(colName);
-        if (it == tbl->columnIndex.end()) return std::nullopt;
-        std::size_t idx = it->second;
-        if (idx >= tuple.size()) return std::nullopt;
-        return tuple[idx];
-    }
-
-    void visit(sem::SelectStmtNode&) override {}
-    void visit(sem::TableRefNode&)  override {}
-    void visit(sem::StarNode&)      override {}
-
-    void visit(sem::ColumnNode& n) override {
-        auto val = columnValue(n.columnName);
-        if (!val) { isNum = false; isStr = false; return; }
-        std::visit([this](const auto& x) {
-            using T = std::decay_t<decltype(x)>;
-            if constexpr (std::is_same_v<T, std::int64_t>) {
-                numResult = static_cast<double>(x); isNum = true; isStr = false;
-            } else if constexpr (std::is_same_v<T, double>) {
-                numResult = x; isNum = true; isStr = false;
-            } else if constexpr (std::is_same_v<T, bool>) {
-                boolValue = x; isBool = true; isNum = false; isStr = false;
-            } else {
-                strResult = x; isStr = true; isNum = false;
-            }
-        }, *val);
-    }
-
-    void visit(sem::LiteralNode& n) override {
-        if (n.literalType == sem::DataType::INT) {
-            numResult = std::stod(n.value); isNum = true; isStr = false;
-        } else if (n.literalType == sem::DataType::FLOAT) {
-            numResult = std::stod(n.value); isNum = true; isStr = false;
-        } else if (n.literalType == sem::DataType::BOOLEAN) {
-            boolValue = (n.value == "true"); isBool = true; isNum = false; isStr = false;
-        } else {
-            strResult = n.value; isStr = true; isNum = false;
-        }
-    }
-
-    void visit(sem::BinaryExprNode& n) override {
-        if (sem::isLogical(n.op)) {
-            PredicateEvaluator left(tuple, catalog, tableName);
-            n.left->accept(left);
-            PredicateEvaluator right(tuple, catalog, tableName);
-            n.right->accept(right);
-            if (n.op == sem::BinaryOp::AND)
-                boolResult = left.boolResult && right.boolResult;
-            else
-                boolResult = left.boolResult || right.boolResult;
-            isNum = false; isStr = false;
-            return;
-        }
-        // Operador relacional
-        PredicateEvaluator left(tuple, catalog, tableName);
-        n.left->accept(left);
-        PredicateEvaluator right(tuple, catalog, tableName);
-        n.right->accept(right);
-
-        if (left.isNum && right.isNum) {
-            double l = left.numResult, r = right.numResult;
-            switch (n.op) {
-                case sem::BinaryOp::EQ:  boolResult = l == r; break;
-                case sem::BinaryOp::NEQ: boolResult = l != r; break;
-                case sem::BinaryOp::LT:  boolResult = l <  r; break;
-                case sem::BinaryOp::GT:  boolResult = l >  r; break;
-                case sem::BinaryOp::LE:  boolResult = l <= r; break;
-                case sem::BinaryOp::GE:  boolResult = l >= r; break;
-                default: boolResult = false;
-            }
-        } else if (left.isStr && right.isStr) {
-            const std::string& l = left.strResult;
-            const std::string& r = right.strResult;
-            switch (n.op) {
-                case sem::BinaryOp::EQ:  boolResult = l == r; break;
-                case sem::BinaryOp::NEQ: boolResult = l != r; break;
-                case sem::BinaryOp::LT:  boolResult = l <  r; break;
-                case sem::BinaryOp::GT:  boolResult = l >  r; break;
-                case sem::BinaryOp::LE:  boolResult = l <= r; break;
-                case sem::BinaryOp::GE:  boolResult = l >= r; break;
-                default: boolResult = false;
-            }
-        } else if (left.isBool && right.isBool) {
-            // El analizador semantico solo deja pasar = y <> entre BOOLEAN.
-            switch (n.op) {
-                case sem::BinaryOp::EQ:  boolResult = left.boolValue == right.boolValue; break;
-                case sem::BinaryOp::NEQ: boolResult = left.boolValue != right.boolValue; break;
-                default: boolResult = false;
-            }
-        } else {
-            boolResult = false;
-        }
-        isNum = false; isStr = false; isBool = false;
-    }
-};
-
-// ----------------------------------------------------------------
-// Extractor de clave de índice desde el AST del WHERE
-// ----------------------------------------------------------------
+// Busca "columna_indexada = literal_entero" en el WHERE (descendiendo por AND).
 inline std::optional<std::int64_t> extractIndexKey(const sem::ExprNode* expr, const std::string& indexCol)
 {
-    if (!expr) return std::nullopt;
+    if (!expr || expr->kind() != sem::NodeKind::BINARY_EXPR) return std::nullopt;
+    const auto* bin = static_cast<const sem::BinaryExprNode*>(expr);
 
-    if (expr->kind() == sem::NodeKind::BINARY_EXPR) {
-        const auto* bin = static_cast<const sem::BinaryExprNode*>(expr);
-        if (bin->op == sem::BinaryOp::EQ) {
-            // Caso: columna = literal_entero
-            if (bin->left->kind() == sem::NodeKind::COLUMN && bin->right->kind() == sem::NodeKind::LITERAL) {
-                const auto* col = static_cast<const sem::ColumnNode*>(bin->left.get());
-                const auto* lit = static_cast<const sem::LiteralNode*>(bin->right.get());
-                if (col->columnName == indexCol && lit->literalType == sem::DataType::INT) {
-                    try {
-                        return std::stoll(lit->value);
-                    } catch (...) {
-                        return std::nullopt;
-                    }
-                }
-            }
-            // Caso: literal_entero = columna
-            if (bin->left->kind() == sem::NodeKind::LITERAL && bin->right->kind() == sem::NodeKind::COLUMN) {
-                const auto* lit = static_cast<const sem::LiteralNode*>(bin->left.get());
-                const auto* col = static_cast<const sem::ColumnNode*>(bin->right.get());
-                if (col->columnName == indexCol && lit->literalType == sem::DataType::INT) {
-                    try {
-                        return std::stoll(lit->value);
-                    } catch (...) {
-                        return std::nullopt;
-                    }
-                }
-            }
-        } else if (bin->op == sem::BinaryOp::AND) {
-            // Con AND podemos buscar si alguna rama tiene la igualdad por clave
-            auto leftKey = extractIndexKey(bin->left.get(), indexCol);
-            if (leftKey) return leftKey;
-            return extractIndexKey(bin->right.get(), indexCol);
-        }
+    if (bin->op == sem::BinaryOp::AND) {
+        if (auto k = extractIndexKey(bin->left.get(), indexCol)) return k;
+        return extractIndexKey(bin->right.get(), indexCol);
+    }
+    if (bin->op != sem::BinaryOp::EQ) return std::nullopt;
+
+    const sem::ExprNode* a = bin->left.get();
+    const sem::ExprNode* b = bin->right.get();
+    if (a->kind() == sem::NodeKind::LITERAL) std::swap(a, b);   // literal = columna
+    if (a->kind() == sem::NodeKind::COLUMN && b->kind() == sem::NodeKind::LITERAL) {
+        const auto* col = static_cast<const sem::ColumnNode*>(a);
+        const auto* lit = static_cast<const sem::LiteralNode*>(b);
+        if (col->columnName == indexCol && lit->literalType == sem::DataType::INT) return lit->intValue;
     }
     return std::nullopt;
 }
 
-// ----------------------------------------------------------------
-// QueryExecutor
-// ----------------------------------------------------------------
 class QueryExecutor {
 public:
-    explicit QueryExecutor(const sem::CatalogManager& catalog,
-                           storage::RecordManager&    records,
-                           const index::BTree*        index = nullptr,
-                           std::string                indexedColumn = "id")
-        : catalog_(catalog)
-        , records_(records)
-        , index_(index)
-        , indexedColumn_(std::move(indexedColumn))
-    {}
+    // Modo DISCO: las tablas se leen de TableInfo::storage.
+    explicit QueryExecutor(const sem::CatalogManager& catalog)
+        : catalog_(catalog) {}
 
-    QueryResult execute(sem::SelectStmtNode& plan)
+    // Modo LEGACY: tabla unica en memoria + indice opcional.
+    QueryExecutor(const sem::CatalogManager& catalog,
+                  const storage::RecordManager& records,
+                  const index::BTree* index = nullptr,
+                  std::string indexedColumn = "id")
+        : catalog_(catalog), records_(&records), index_(index)
+        , indexedColumn_(std::move(indexedColumn)) {}
+
+    // No modifica el AST; puede lanzar std::exception (SQLEngine la captura).
+    QueryResult execute(const sem::SelectStmtNode& plan) const
     {
         QueryResult result;
-        const auto start = std::chrono::high_resolution_clock::now();
+        const auto start = std::chrono::steady_clock::now();
 
         if (!plan.fromTable) {
             result.error = "El plan no tiene clausula FROM";
             return result;
         }
-        const std::string& tableName = plan.fromTable->tableName;
-        const sem::TableInfo* tblInfo = catalog_.findTable(tableName);
-
-        // 1. Construir encabezado a partir del select list (ya expandido por el semántico)
-        for (const auto& item : plan.selectList) {
-            if (item->kind() == sem::NodeKind::COLUMN) {
-                auto* col = static_cast<sem::ColumnNode*>(item.get());
-                result.columnNames.push_back(col->columnName);
-            } else if (item->kind() == sem::NodeKind::STAR) {
-                result.columnNames.push_back("*");
-            }
+        const sem::TableInfo* table = catalog_.findTable(plan.fromTable->tableName);
+        if (!table) {
+            result.error = "La tabla no existe en el catalogo: " + plan.fromTable->tableName;
+            return result;
         }
 
-        // Función auxiliar para proyectar una tupla en ResultRow
-        auto projectTuple = [&](const storage::Tuple& tuple) -> ResultRow {
-            ResultRow row;
-            for (const auto& item : plan.selectList) {
-                if (item->kind() == sem::NodeKind::COLUMN) {
-                    auto* colNode = static_cast<sem::ColumnNode*>(item.get());
-                    std::string val = "NULL";
-                    if (tblInfo) {
-                        auto it = tblInfo->columnIndex.find(colNode->columnName);
-                        if (it != tblInfo->columnIndex.end() && it->second < tuple.size()) {
-                            val = valueToString(tuple[it->second]);
-                        }
-                    }
-                    row.columns.push_back({colNode->columnName, val});
-                }
+        // Proyeccion: nodos COLUMN ya expandidos (SELECT * incluido) por el semantico.
+        std::vector<const sem::ColumnNode*> projection;
+        for (const auto& item : plan.selectList) {
+            if (item->kind() != sem::NodeKind::COLUMN) {
+                result.error = "El plan contiene un elemento de proyeccion sin resolver";
+                return result;
             }
-            return row;
+            const auto* col = static_cast<const sem::ColumnNode*>(item.get());
+            result.columnNames.push_back(col->columnName);
+            projection.push_back(col);
+        }
+
+        const sem::ExprNode* where = plan.whereClause.get();
+        auto consider = [&](const storage::Tuple& tuple) {
+            if (where && !evaluatePredicate(*where, tuple)) return;
+            ResultRow row;
+            row.columns.reserve(projection.size());
+            for (const auto* col : projection) {
+                if (col->ordinal < 0 || static_cast<std::size_t>(col->ordinal) >= tuple.size()) {
+                    throw std::runtime_error("La columna '" + col->columnName + "' no existe en la tupla leida");
+                }
+                row.columns.emplace_back(col->columnName, valueToString(tuple[static_cast<std::size_t>(col->ordinal)]));
+            }
+            result.rows.push_back(std::move(row));
         };
 
-        // 2. Verificar si podemos usar INDEX SCAN con el B-Tree
-        std::optional<std::int64_t> keyOpt;
-        if (index_ != nullptr && plan.whereClause) {
-            keyOpt = extractIndexKey(plan.whereClause.get(), indexedColumn_);
-        }
-
-        if (keyOpt.has_value()) {
-            // === PLAN A: INDEX SCAN (B-Tree O(log n)) ===
-            result.executionPlan = "Index Scan (B-Tree)";
-            const auto searchResult = index_->search(*keyOpt);
-            result.pageAccesses = searchResult.pageAccesses;
-
-            if (searchResult.found) {
-                // Acceso directo a la página por RowID en O(1)
-                auto recordOpt = records_.get(searchResult.rowId);
-                if (recordOpt.has_value()) {
-                    // Contabilizar lectura de la página de datos
-                    ++result.pageAccesses;
-
-                    // Si hay condiciones adicionales en el WHERE (ej. id = 5 AND nombre = 'x')
-                    bool matches = true;
-                    if (plan.whereClause) {
-                        PredicateEvaluator evaluator(recordOpt->tuple, catalog_, tableName);
-                        plan.whereClause->accept(evaluator);
-                        matches = evaluator.boolResult;
-                    }
-
-                    if (matches) {
-                        result.rows.push_back(projectTuple(recordOpt->tuple));
-                    }
-                }
-            }
+        if (records_ == nullptr) {
+            // === DISCO: Full Table Scan con un lector propio de esta consulta ===
+            storage::TableScanner scanner(table->storage);
+            storage::Record record;
+            while (scanner.next(record)) consider(record.tuple);
+            result.executionPlan = "Full Table Scan (disco)";
+            result.pageAccesses = scanner.pageAccesses();
         } else {
-            // === PLAN B: FULL TABLE SCAN (O(n)) ===
-            result.executionPlan = "Full Table Scan";
-            result.pageAccesses = records_.pageCount();
+            std::optional<std::int64_t> key;
+            if (index_ != nullptr && where) key = extractIndexKey(where, indexedColumn_);
 
-            const auto records = records_.scan();
-            for (const auto& record : records) {
-                const storage::Tuple& tuple = record.tuple;
-
-                if (plan.whereClause) {
-                    PredicateEvaluator evaluator(tuple, catalog_, tableName);
-                    plan.whereClause->accept(evaluator);
-                    if (!evaluator.boolResult) continue;
+            if (key) {
+                result.executionPlan = "Index Scan (B-Tree)";
+                const auto found = index_->search(*key);
+                result.pageAccesses = found.pageAccesses;
+                if (found.found) {
+                    if (auto rec = records_->get(found.rowId)) {
+                        ++result.pageAccesses;
+                        consider(rec->tuple);   // el WHERE completo se re-evalua (ej. id = 5 AND x > 2)
+                    }
                 }
-
-                result.rows.push_back(projectTuple(tuple));
+            } else {
+                result.executionPlan = "Full Table Scan";
+                result.pageAccesses = records_->pageCount();
+                for (const auto& record : records_->scan()) consider(record.tuple);
             }
         }
 
-        const auto finish = std::chrono::high_resolution_clock::now();
-        result.elapsedMs = std::chrono::duration<double, std::milli>(finish - start).count();
+        result.elapsedMs = std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - start).count();
         result.ok = true;
         return result;
     }
 
 private:
-    const sem::CatalogManager& catalog_;
-    storage::RecordManager&    records_;
-    const index::BTree*        index_{nullptr};
-    std::string                indexedColumn_{"id"};
+    const sem::CatalogManager&     catalog_;
+    const storage::RecordManager*  records_{nullptr};
+    const index::BTree*            index_{nullptr};
+    std::string                    indexedColumn_{"id"};
 };
 
 } // namespace db::sql

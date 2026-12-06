@@ -1,4 +1,5 @@
 #include "semantic_analyzer.h"
+#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
@@ -49,6 +50,7 @@ namespace sem {
           for (const auto& col : tableInfo->columns) {
             auto colNode = std::make_unique<ColumnNode>(item->line, item->column, col.name);
             colNode->inferredType = col.type;
+            colNode->ordinal = col.ordinal;
             newSelectList.push_back(std::move(colNode));
           }
         } else {
@@ -84,6 +86,7 @@ namespace sem {
             "La columna no pertenece a la tabla " + currentTable, n.columnName);
       } else {
         n.inferredType = colInfo->type;
+        n.ordinal = colInfo->ordinal;
       }
     }
 
@@ -98,6 +101,8 @@ namespace sem {
         if (res.ec != std::errc() || res.ptr != last) {
           addError(n.line, n.column, SemanticErrorKind::LITERAL_OUT_OF_RANGE,
               "El entero esta fuera del rango de INT (64 bits)", n.value);
+        } else {
+          n.intValue = parsed;
         }
       } else if (n.literalType == DataType::FLOAT) {
         char* end = nullptr;
@@ -106,7 +111,13 @@ namespace sem {
         if (errno == ERANGE || !std::isfinite(parsed) || end == n.value.c_str()) {
           addError(n.line, n.column, SemanticErrorKind::LITERAL_OUT_OF_RANGE,
               "El decimal esta fuera del rango de FLOAT", n.value);
+        } else {
+          n.floatValue = parsed;
         }
+      } else if (n.literalType == DataType::BOOLEAN) {
+        std::string lower = n.value;
+        for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        n.boolValue = (lower == "true");
       }
     }
 

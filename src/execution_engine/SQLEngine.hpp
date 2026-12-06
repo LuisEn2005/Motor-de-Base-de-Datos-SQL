@@ -19,6 +19,7 @@
 
 #include "../storage/RecordManager.hpp"
 
+#include <exception>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -37,12 +38,19 @@ public:
     // catalog: catálogo de tablas/columnas (puede cargarse desde archivo).
     // records: instancia del RecordManager del motor de almacenamiento.
     // index: índice B-Tree opcional para búsquedas O(log n).
+    // Modo DISCO (principal): cada tabla se lee de TableInfo::storage.
+    explicit SQLEngine(sem::CatalogManager catalog)
+        : catalog_(std::move(catalog))
+        , parseTable_(ll1::defaultParseTable())
+    {}
+
+    // Modo LEGACY (demo en memoria con B-Tree).
     SQLEngine(sem::CatalogManager catalog,
               storage::RecordManager& records,
               const index::BTree* index = nullptr,
               std::string indexedColumn = "id")
         : catalog_(std::move(catalog))
-        , records_(records)
+        , records_(&records)
         , index_(index)
         , indexedColumn_(std::move(indexedColumn))
         , parseTable_(ll1::defaultParseTable())
@@ -55,11 +63,37 @@ public:
     }
 
     // Ejecuta una consulta SQL y devuelve la respuesta.
-    SQLResponse query(const std::string& sql)
+    // Es const y no comparte estado mutable: varios hilos pueden llamarla a la vez
+    // (el catalogo y la tabla de parseo son de solo lectura; todo lo demas es local).
+    // Nunca lanza: cualquier excepcion se convierte en SQLResponse con la etapa y el mensaje.
+    SQLResponse query(const std::string& sql) const
+    {
+        SQLResponse resp;
+        const char* stage = "Lexico";
+        try {
+            return run(sql, stage);
+        } catch (const std::exception& e) {
+            resp.ok = false;
+            resp.stage = stage;
+            resp.errorMsg = e.what();
+        } catch (...) {
+            resp.ok = false;
+            resp.stage = stage;
+            resp.errorMsg = "Error interno desconocido";
+        }
+        return resp;
+    }
+
+    // Acceso de solo lectura al catalogo (para agregar tablas en runtime)
+    sem::CatalogManager& catalog() { return catalog_; }
+
+private:
+    SQLResponse run(const std::string& sql, const char*& stage) const
     {
         SQLResponse resp;
 
         // ── 1. LÉXICO ──────────────────────────────────────────
+        stage = "Lexico";
         Lexer lexer(sql);
         std::vector<Token> tokens = lexer.tokenizeAll();
 
@@ -70,6 +104,7 @@ public:
         }
 
         // ── 2. SINTÁCTICO (LL(1)) ──────────────────────────────
+        stage = "Sintactico";
         ll1::ParseResult parseResult = ll1::parseTokens(tokens, parseTable_);
 
         if (!parseResult.accepted) {
@@ -83,6 +118,7 @@ public:
         }
 
         // ── 3. CONSTRUCCIÓN DEL AST ────────────────────────────
+        stage = "AST";
         sem::BuildResult buildResult = sem::buildAst(tokens, parseResult.productions);
 
         if (!buildResult.ok || !buildResult.ast) {
@@ -92,6 +128,7 @@ public:
         }
 
         // ── 4. ANÁLISIS SEMÁNTICO ──────────────────────────────
+        stage = "Semantico";
         sem::SemanticAnalyzer semAnalyzer(catalog_);
         semAnalyzer.analyze(*buildResult.ast);
 
@@ -102,7 +139,10 @@ public:
         }
 
         // ── 5. EJECUCIÓN ───────────────────────────────────────
-        QueryExecutor executor(catalog_, records_, index_, indexedColumn_);
+        stage = "Ejecucion";
+        const QueryExecutor executor = records_
+            ? QueryExecutor(catalog_, *records_, index_, indexedColumn_)
+            : QueryExecutor(catalog_);
         resp.result = executor.execute(*buildResult.ast);
 
         if (!resp.result.ok) {
@@ -115,12 +155,8 @@ public:
         return resp;
     }
 
-    // Acceso de solo lectura al catálogo (para agregar tablas en runtime)
-    sem::CatalogManager& catalog() { return catalog_; }
-
-private:
     sem::CatalogManager      catalog_;
-    storage::RecordManager&  records_;
+    storage::RecordManager*  records_{nullptr};
     const index::BTree*      index_{nullptr};
     std::string              indexedColumn_{"id"};
     const ll1::ParseTable&   parseTable_;
