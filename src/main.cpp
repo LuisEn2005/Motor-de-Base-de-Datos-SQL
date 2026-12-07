@@ -4,13 +4,16 @@
 #include "semantic_analyzer/catalog.h"
 #include "storage/RecordManager.hpp"
 
+#include <algorithm>
 #include <cstddef>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -47,14 +50,9 @@ void printMetric(const char* name, const db::benchmark::ScanMetrics& metric)
 }
 
 // ── Imprime una tabla de resultados de forma alineada ──────────
+// Siempre muestra el encabezado (aun con 0 filas), el total de filas y el tiempo.
 void printQueryResult(const db::sql::QueryResult& res)
 {
-  if (res.rows.empty()) {
-    std::cout << "(0 filas)\n";
-    return;
-  }
-
-  // Calcular ancho de cada columna
   std::vector<std::size_t> widths(res.columnNames.size(), 0);
   for (std::size_t i = 0; i < res.columnNames.size(); ++i)
     widths[i] = res.columnNames[i].size();
@@ -62,14 +60,12 @@ void printQueryResult(const db::sql::QueryResult& res)
     for (std::size_t i = 0; i < row.columns.size() && i < widths.size(); ++i)
       widths[i] = std::max(widths[i], row.columns[i].second.size());
 
-  // Separador
   auto printSep = [&]() {
     std::cout << '+';
     for (auto w : widths) std::cout << std::string(w + 2, '-') << '+';
     std::cout << '\n';
   };
 
-  // Encabezado
   printSep();
   std::cout << '|';
   for (std::size_t i = 0; i < res.columnNames.size(); ++i)
@@ -78,7 +74,6 @@ void printQueryResult(const db::sql::QueryResult& res)
   std::cout << '\n';
   printSep();
 
-  // Filas
   for (const auto& row : res.rows) {
     std::cout << '|';
     for (std::size_t i = 0; i < row.columns.size(); ++i)
@@ -90,61 +85,83 @@ void printQueryResult(const db::sql::QueryResult& res)
   std::cout << res.rows.size() << " fila(s)";
   if (!res.executionPlan.empty()) {
     std::cout << " — Plan: " << res.executionPlan
-              << " | I/O: " << res.pageAccesses << " pag"
-              << " | Tiempo: " << std::fixed << std::setprecision(3)
-              << res.elapsedMs << " ms";
+              << " | I/O: " << res.pageAccesses << " pag";
   }
-  std::cout << "\n";
+  std::cout << " | Tiempo: " << std::fixed << std::setprecision(3)
+            << res.elapsedMs << " ms\n";
+}
+
+// true si 'sql' ya contiene una sentencia completa: termina en ';' y ese ';'
+// no esta dentro de comillas (en 'a;b' el ';' no termina la consulta).
+bool endsStatement(const std::string& sql)
+{
+  const auto last = sql.find_last_not_of(" \t\r\n");
+  if (last == std::string::npos || sql[last] != ';') return false;
+  std::size_t quotes = 0;
+  for (std::size_t i = 0; i < last; ++i) if (sql[i] == '\'') ++quotes;
+  return quotes % 2 == 0;
 }
 
 // ── Modo SQL interactivo ───────────────────────────────────────
-void runSQLMode(db::demo::DemoEngine& demo)
+// Consulta las MISMAS tablas en disco que db_server (data/tables/<tabla>.dat,
+// generadas con ./db_seed); no depende de la carga en memoria del menu.
+void runSQLMode()
 {
-  if (!demo.loaded()) {
-    std::cout << "Primero cargue datos con la opcion 1 del menu.\n";
-    return;
-  }
-
-  // Cargar catálogo
   sem::CatalogManager catalog;
   std::string catError;
   if (!catalog.loadFromFile("data/catalog.csv", catError)) {
-    std::string csvInline =
-      "table_name,column_name,data_type,is_primary_key\n"
-      "registros,id,INT,true\n"
-      "registros,nombre,VARCHAR,false\n";
-    catalog.loadFromString(csvInline, catError);
+    std::cout << "No se pudo cargar data/catalog.csv: " << catError << '\n';
+    return;
   }
 
-  // Conectar con el RecordManager y el BTree del DemoEngine
-  db::sql::SQLEngine engine(std::move(catalog), demo.records(), &demo.index(), "id");
+  std::vector<std::string> names = catalog.tableNames();
+  std::sort(names.begin(), names.end());
+  std::string available, missing;
+  for (const auto& name : names) {
+    const sem::TableInfo* table = catalog.findTable(name);
+    if (table != nullptr && std::filesystem::exists(table->storage)) {
+      available += (available.empty() ? "" : ", ") + name;
+    } else {
+      missing += (missing.empty() ? "" : ", ") + name;
+    }
+  }
+  if (available.empty()) {
+    std::cout << "No hay archivos de datos en data/tables/. Ejecute primero ./db_seed.\n";
+    return;
+  }
 
-  std::cout << "\n=== SQL Server — modo interactivo ===\n"
-            << "Tabla disponible cargada: 'registros' (columnas: id, nombre)\n"
-            << "Consultas por 'id = X' usaran B-Tree Index Scan O(log n).\n"
-            << "Otras consultas usaran Full Table Scan O(n).\n"
-            << "Escribe tu consulta SELECT (termina con ';') y presiona Enter dos veces.\n"
-            << "Escribe 'exit' para volver al menu principal.\n\n";
+  const db::sql::SQLEngine engine(std::move(catalog));
+
+  std::cout << "\n=== SQL Server — modo interactivo (tablas en disco) ===\n"
+            << "Tablas con datos: " << available << '\n';
+  if (!missing.empty())
+    std::cout << "Sin archivo de datos (daran error de Ejecucion): " << missing << '\n';
+  std::cout << "Todas las consultas usan Full Table Scan sobre disco.\n"
+            << "Termine cada consulta con ';' (o con una linea vacia).\n"
+            << "Escriba 'exit' para volver al menu principal.\n\n";
 
   std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
 
   while (true) {
-    std::cout << "sql> ";
+    std::cout << "sql> " << std::flush;
     std::string line, sql;
     while (std::getline(std::cin, line)) {
-      if (line == "exit") { return; }
+      if (line == "exit") return;
       if (line.empty()) break;
       sql += line + " ";
+      if (endsStatement(sql)) break;
+      std::cout << "...> " << std::flush;
     }
-    if (line == "exit") break;
-    if (sql.empty()) continue;
-
-    auto resp = engine.query(sql);
-    if (resp.ok) {
-      printQueryResult(resp.result);
-    } else {
-      std::cout << "[Error " << resp.stage << "] " << resp.errorMsg << '\n';
+    if (!sql.empty()) {
+      const auto resp = engine.query(sql);
+      if (resp.ok) {
+        printQueryResult(resp.result);
+      } else {
+        std::cout << "[Error " << resp.stage << "] " << resp.errorMsg << '\n';
+      }
     }
+    // Fin de entrada (Ctrl+D / pipe cerrado): salir en vez de repetir "sql>" sin fin.
+    if (!std::cin) return;
   }
 }
 
@@ -194,7 +211,7 @@ int main()
         break;
       }
       case 4:
-        runSQLMode(demo);
+        runSQLMode();
         break;
       case 5:
         running = false;

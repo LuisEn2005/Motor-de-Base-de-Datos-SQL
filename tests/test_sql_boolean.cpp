@@ -7,10 +7,14 @@
 #include "storage/RecordManager.hpp"
 #include "storage/TupleSerializer.hpp"
 
+#include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 // Pruebas de la etapa E1: BOOLEAN de extremo a extremo
 // (almacenamiento -> lexer -> gramatica -> AST -> semantico -> ejecucion).
@@ -26,30 +30,42 @@ const char* const kCatalog =
     "personas,edad,INT,false\n"
     "personas,activo,BOOLEAN,false\n";
 
+// El motor lee de DISCO (igual que db_server): los datos se escriben en un archivo
+// temporal ANTES de crear el motor, y el catalogo apunta a ese archivo.
 struct Fixture {
-    storage::RecordManager records;
+    std::filesystem::path dir;
     db::sql::SQLEngine engine;
 
-    static sem::CatalogManager makeCatalog() {
+    static std::filesystem::path makeDir() {
+        static std::atomic<int> counter{0};
+        auto d = std::filesystem::temp_directory_path() /
+                 ("db_e1_bool_" + std::to_string(::getpid()) + "_" + std::to_string(counter++));
+        std::filesystem::remove_all(d);
+        std::filesystem::create_directories(d);
+        return d;
+    }
+
+    static sem::CatalogManager makeCatalog(const std::filesystem::path& dir) {
         sem::CatalogManager catalog;
         std::string error;
-        if (!catalog.loadFromString(kCatalog, error)) {
+        if (!catalog.loadFromString(kCatalog, error, dir.string())) {
             throw std::runtime_error("catalogo de prueba invalido: " + error);
         }
         return catalog;
     }
 
-    Fixture() : engine(makeCatalog(), records) {
-        add(1, 20, true);
-        add(2, 17, true);
-        add(3, 30, false);
-        add(4, 18, true);
-        add(5, 18, false);
+    static const std::filesystem::path& populate(const std::filesystem::path& dir) {
+        storage::RecordManager records((dir / "personas.dat").string());
+        records.insert(Tuple{std::int64_t{1}, std::int64_t{20}, true});
+        records.insert(Tuple{std::int64_t{2}, std::int64_t{17}, true});
+        records.insert(Tuple{std::int64_t{3}, std::int64_t{30}, false});
+        records.insert(Tuple{std::int64_t{4}, std::int64_t{18}, true});
+        records.insert(Tuple{std::int64_t{5}, std::int64_t{18}, false});
+        return dir;
     }
 
-    void add(std::int64_t id, std::int64_t edad, bool activo) {
-        records.insert(Tuple{id, edad, activo});
-    }
+    Fixture() : dir(makeDir()), engine(makeCatalog(populate(dir))) {}
+    ~Fixture() { std::error_code ec; std::filesystem::remove_all(dir, ec); }
 
     // Devuelve la primera columna de cada fila, unida con comas ("1,4").
     std::string ids(const std::string& sql) {
