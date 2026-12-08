@@ -24,8 +24,7 @@ make asan                        # 94/94 sin errores de memoria
 ./db_server
 ```
 
-Muestra el puerto, las tablas del catálogo y cuántos índices B-Tree construyó (3). Mostrará una línea de
-aviso con las tablas del catálogo sin archivo (`usuarios`, `productos`, …): es esperado, solo están
+Muestra el puerto, las tablas del catálogo y cuántos índices B-Tree construyó (3). Solo están
 pobladas `estudiantes`, `cursos` y `matriculas`. **Dejar esta terminal visible**: cada conexión,
 desconexión y cierre de sesión se registra ahí.
 
