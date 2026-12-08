@@ -59,7 +59,7 @@ SELECT * | col [, col ...] FROM tabla [WHERE condicion] ;
 ## Pruebas
 
 ```bash
-make test     # 93 pruebas
+make test     # 94 pruebas
 make asan     # las mismas con AddressSanitizer + UBSan
 make tsan     # las mismas con ThreadSanitizer (detecta data races)
 ```
