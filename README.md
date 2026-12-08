@@ -43,9 +43,7 @@ La guía completa de la demostración (concurrencia, errores, desconexiones) est
 | `cursos` | 1000 | 15 |
 | `matriculas` | 1500 | 22 |
 
-`data/catalog.csv` declara además otras tablas (`usuarios`, `productos`, …) que **no tienen archivo**:
-consultarlas devuelve un error de etapa `Ejecucion` sin afectar al servidor (el servidor avisa de
-ellas al arrancar). Los archivos `.dat` no se versionan; se regeneran con `./db_seed`.
+Los archivos `.dat` no se versionan; se regeneran con `./db_seed`.
 
 ## Lenguaje soportado
 
