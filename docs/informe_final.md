@@ -10,7 +10,7 @@
 
 Se extendió el motor de almacenamiento e indexación B-Tree de la Fase 1 con un compilador SQL LL(1) completo (con soporte para `INT`, `FLOAT`, `VARCHAR` y `BOOLEAN`), ejecución sobre archivos paginados en disco sin estado compartido, índices B-Tree por clave primaria `INT` para lecturas puntuales y un servidor TCP concurrente multihilo (`db_server`) con cliente REPL (`db_client`).
 
-Toda la suite de **93 pruebas automatizadas** (almacenamiento, compilador, red, batería de integración E5 contra oráculo independiente e índice B-Tree en disco E6) aprueba bajo compilación normal, **ThreadSanitizer** (`-fsanitize=thread`) y **AddressSanitizer + UBSan** (`-fsanitize=address,undefined`).
+Toda la suite de **94 pruebas automatizadas** (almacenamiento, compilador, red, batería de integración E5 contra oráculo independiente e índice B-Tree en disco E6) aprueba bajo compilación normal, **ThreadSanitizer** (`-fsanitize=thread`) y **AddressSanitizer + UBSan** (`-fsanitize=address,undefined`).
 
 ---
 
@@ -76,8 +76,8 @@ Decisiones clave de robustez:
 
 ### Datos generados (`./db_seed`, semilla fija `20261203`)
 
-- `estudiantes` (`data/tables/estudiantes.dat`): **1200 filas**, **29 páginas** de 4096 B (incluye enteros $> 2^{53}$ como `9007199254740993`, `INT64_MAX/MIN`, cadenas con `;`, UTF-8, `0.0` y las 4 combinaciones de `BOOLEAN`).
-- `cursos` (`data/tables/cursos.dat`): **1000 filas**, **15 páginas** (PK `codigo`).
+- `estudiantes` (`data/tables/estudiantes.dat`): **1200 filas**, **27 páginas** de 4096 B (incluye enteros $> 2^{53}$ como `9007199254740993`, `INT64_MAX/MIN`, cadenas con `;`, UTF-8, `0.0` y las 4 combinaciones de `BOOLEAN`).
+- `cursos` (`data/tables/cursos.dat`): **1000 filas**, **14 páginas** (PK `codigo`).
 - `matriculas` (`data/tables/matriculas.dat`): **1500 filas**, **22 páginas** (PK `id`).
 
 ### Instrucciones de compilación y pruebas
@@ -95,11 +95,11 @@ make asan
 
 | Verificación | Alcance | Resultado |
 |---|---|---|
-| `make test` | 93 pruebas (Storage, B-Tree, Boolean, Executor, Network, E5 Oracle, E6 Index) | **93/93 aprobadas** |
-| `make tsan` (`-fsanitize=thread -g -O1`) | Las 93 pruebas incluyendo concurrencia TCP y 8 hilos sobre disco | **93/93 aprobadas, 0 data races** |
-| `make asan` (`-fsanitize=address,undefined -g -O1`) | Las 93 pruebas incluyendo red hostil y 150 conexiones consecutivas | **93/93 aprobadas, 0 fugas / UB** |
+| `make test` | 94 pruebas (Storage, B-Tree, Boolean, Executor, Network, E5 Oracle, E6 Index) | **94/94 aprobadas** |
+| `make tsan` (`-fsanitize=thread -g -O1`) | Las 94 pruebas incluyendo concurrencia TCP y 8 hilos sobre disco | **94/94 aprobadas, 0 data races** |
+| `make asan` (`-fsanitize=address,undefined -g -O1`) | Las 94 pruebas incluyendo red hostil y 150 conexiones consecutivas | **94/94 aprobadas, 0 fugas / UB** |
 | Prueba en vivo (`db_server` + 5 `db_client`) | 5 clientes simultáneos, cliente asesinado con `SIGKILL`, `SIGINT` al servidor | **OK (respuestas íntegras, apagado limpio)** |
-| Index Scan vs SeqScan (`id = 500`) | Búsqueda por PK `INT` en `estudiantes` (1200 filas) | **Paridad exacta**; I/O reducido de 29 págs a búsqueda en árbol + 1 página |
+| Index Scan vs SeqScan (`id = 500`) | Búsqueda por PK `INT` en `estudiantes` (1200 filas) | **Paridad exacta**; I/O reducido de 27 págs a búsqueda en árbol + 1 página |
 
 ---
 
@@ -111,8 +111,8 @@ Registro textual reproducido en el entorno de validación:
 
 ```text
 $ ./db_seed
-estudiantes: 1200 filas, 29 paginas -> data/tables/estudiantes.dat
-cursos: 1000 filas, 15 paginas -> data/tables/cursos.dat
+estudiantes: 1200 filas, 27 paginas -> data/tables/estudiantes.dat
+cursos: 1000 filas, 14 paginas -> data/tables/cursos.dat
 matriculas: 1500 filas, 22 paginas -> data/tables/matriculas.dat
 
 $ ./db_server --port 55432
