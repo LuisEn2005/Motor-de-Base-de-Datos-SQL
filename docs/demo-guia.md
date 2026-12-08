@@ -189,12 +189,3 @@ Variante con un cliente que muere en pleno resultado grande:
 En la terminal S, **Ctrl+C**. Muestra "Apagando db_server ordenadamente…" y, al terminar, el total de
 conexiones atendidas y consultas ejecutadas. Los clientes que seguían conectados reciben el cierre de
 la conexión.
-
-## Lista de comprobación antes de exponer
-
-- [ ] `make clean && make server client seed` compila sin warnings.
-- [ ] `./db_seed` ejecutado (sin esto, las tablas no existen y toda consulta da `ERROR Ejecucion`).
-- [ ] `make test`, `make tsan` y `make asan` guardados (capturas para el informe).
-- [ ] Capturas de la demo: proyecciones, filtros, 0 filas, plan Index vs Full, 3 tipos de error,
-      5 clientes simultáneos, desconexión con Ctrl+C y apagado del servidor.
-- [ ] Puerto 55432 libre (`ss -ltn | grep 55432`).
