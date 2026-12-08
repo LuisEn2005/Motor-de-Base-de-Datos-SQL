@@ -39,8 +39,8 @@ La guía completa de la demostración (concurrencia, errores, desconexiones) est
 
 | Tabla | Filas | Páginas de 4 KiB |
 |---|---|---|
-| `estudiantes` | 1200 | 29 |
-| `cursos` | 1000 | 15 |
+| `estudiantes` | 1200 | 27 |
+| `cursos` | 1000 | 14 |
 | `matriculas` | 1500 | 22 |
 
 Los archivos `.dat` no se versionan; se regeneran con `./db_seed`.
@@ -59,7 +59,7 @@ SELECT * | col [, col ...] FROM tabla [WHERE condicion] ;
 ## Pruebas
 
 ```bash
-make test     # 94 pruebas
+make test     # 93 pruebas
 make asan     # las mismas con AddressSanitizer + UBSan
 make tsan     # las mismas con ThreadSanitizer (detecta data races)
 ```
@@ -81,6 +81,7 @@ src/network                                        protocolo, TCPServer, formate
 src/server_main.cpp, client_main.cpp, seed_main.cpp, main.cpp
 tests/                                             suite propia (tests/test_framework.hpp)
 docs/                                              arquitectura, guía de demo e informe
+docs/Informe del Proyecto final EDA - Luis Ramos.pdf
 ```
 
 `make` (sin argumentos) compila además `db_engine`, la demo original de la Fase 1 (carga masiva,
