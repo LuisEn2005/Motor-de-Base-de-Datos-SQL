@@ -13,9 +13,9 @@ que se indican. Los tiempos varían según la máquina.
 make clean
 make server client seed          # compila desde cero (el profesor lo hará así)
 ./db_seed                        # estudiantes: 1200 filas, cursos: 1000, matriculas: 1500
-make test                        # 93/93
-make tsan                        # 93/93 sin data races   (guardar la salida para el informe)
-make asan                        # 93/93 sin errores de memoria
+make test                        # 94/94
+make tsan                        # 94/94 sin data races   (guardar la salida para el informe)
+make asan                        # 94/94 sin errores de memoria
 ```
 
 ## 1. Levantar el servidor (terminal S)
