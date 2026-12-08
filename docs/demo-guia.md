@@ -13,9 +13,9 @@ que se indican. Los tiempos varían según la máquina.
 make clean
 make server client seed          # compila desde cero (el profesor lo hará así)
 ./db_seed                        # estudiantes: 1200 filas, cursos: 1000, matriculas: 1500
-make test                        # 94/94
-make tsan                        # 94/94 sin data races   (guardar la salida para el informe)
-make asan                        # 94/94 sin errores de memoria
+make test                        # 93/93
+make tsan                        # 93/93 sin data races   (guardar la salida para el informe)
+make asan                        # 93/93 sin errores de memoria
 ```
 
 ## 1. Levantar el servidor (terminal S)
@@ -53,7 +53,7 @@ el plan, las páginas leídas y el tiempo.
 ### 2.2 Filtros simples y compuestos (operadores y tipos distintos)
 
 ```sql
-SELECT nombre FROM estudiantes WHERE nombre = 'Ana Maria Quispe';
+SELECT id, nombre FROM estudiantes WHERE nombre = 'Ana Torres' AND id <= 800;
 SELECT nombre FROM estudiantes WHERE nombre = 'Luis; Perez';
 SELECT id, nombre, carrera FROM estudiantes WHERE activo = TRUE AND edad >= 18 AND promedio > 15.0;
 SELECT nombre FROM estudiantes WHERE edad < 17 OR becado = TRUE;
@@ -62,8 +62,8 @@ SELECT titulo FROM cursos WHERE costo > 1000 AND vigente = TRUE;
 SELECT nombre FROM estudiantes WHERE nombre <> 'x' AND id >= 1190;
 ```
 
-Esperado: 1 / 1 / 197 / 631 / 156 / 303 / 11 filas. La segunda consulta muestra que un `;` dentro de
-comillas no termina la sentencia. Los nombres con acentos (`María José Ñañez`) salen alineados.
+Esperado: 11 / 0 / 195 / 630 / 156 / 302 / 11 filas. La segunda consulta muestra que un `;` dentro de
+comillas no termina la sentencia.
 
 ### 2.3 Consultas sin coincidencias
 
@@ -83,12 +83,12 @@ SELECT * FROM estudiantes WHERE id = 777 AND activo = TRUE;
 SELECT * FROM cursos WHERE codigo = 150;
 SELECT * FROM matriculas WHERE id = 10;
 SELECT nombre FROM estudiantes WHERE id = 777 OR id = 778;
-SELECT nombre FROM estudiantes WHERE nombre = 'Ana Maria Quispe';
+SELECT id, nombre FROM estudiantes WHERE nombre = 'Ana Torres' AND id <= 800;
 ```
 
 - Las cuatro primeras usan `Index Scan (B-Tree, disco)` y leen **3 páginas** (la clave primaria
-  indexada) en lugar de las 29 / 15 / 22 del recorrido completo.
-- La quinta (`OR`) y la sexta (columna no indexada) usan `Full Table Scan (disco)` con 29 páginas.
+  indexada) en lugar de las 27 / 14 / 22 del recorrido completo.
+- La quinta (`OR`) y la sexta (columna no indexada) usan `Full Table Scan (disco)` con 27 páginas.
 
 ### 2.5 Errores léxicos, sintácticos y semánticos (la conexión no se corta)
 
