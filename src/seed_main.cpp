@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
-#include <limits>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -80,55 +79,11 @@ std::vector<storage::Tuple> buildEstudiantes(std::size_t count, std::mt19937_64&
   std::vector<storage::Tuple> rows;
   rows.reserve(count);
 
-  // Casos limite deterministicos: enteros > 2^53, INT64_MAX/MIN, UTF-8,
-  // cadenas con ';' y vacias, FLOAT extremos y las 4 combinaciones de BOOLEAN.
-  rows.push_back({std::int64_t{1},
-                  std::int64_t{9007199254740992LL},  // 2^53
-                  std::string{"Ana Maria Quispe"},
-                  std::int64_t{18},
-                  std::string{"Ciencia de la Computacion"},
-                  18.75,
-                  true,
-                  true});
-  rows.push_back({std::int64_t{2},
-                  std::int64_t{9007199254740993LL},  // 2^53 + 1
-                  std::string{"Luis; Perez"},
-                  std::int64_t{17},
-                  std::string{"Ingenieria de Software"},
-                  0.0,
-                  false,
-                  true});
-  rows.push_back({std::int64_t{3},
-                  std::int64_t{9007199254740994LL},  // 2^53 + 2
-                  std::string{"María José Ñañez"},
-                  std::int64_t{25},
-                  std::string{"Sistemas; Redes"},
-                  20.0,
-                  true,
-                  false});
-  rows.push_back({std::int64_t{4},
-                  std::numeric_limits<std::int64_t>::max(),
-                  std::string{},
-                  std::int64_t{30},
-                  std::string{"Matematica Aplicada"},
-                  13.375,
-                  false,
-                  false});
-  rows.push_back({std::int64_t{5},
-                  std::numeric_limits<std::int64_t>::min(),
-                  std::string(120, 'A'),
-                  std::int64_t{19},
-                  std::string{"Inteligencia Artificial"},
-                  10.5,
-                  true,
-                  true});
-
   for (std::size_t i = rows.size() + 1; i <= count; ++i) {
     const auto id = static_cast<std::int64_t>(i);
     const auto codigo = std::int64_t{20260000} + id;
     const std::string nombre = std::string(kNombres[nameDist(rng)]) + " " +
-                               kApellidos[lastDist(rng)] + " #" +
-                               std::to_string(i);
+                               kApellidos[lastDist(rng)];
     const auto edad = ageDist(rng);
     const std::string carrera = kCarreras[careerDist(rng)];
     const double promedio = static_cast<double>(avgDist(rng)) / 100.0;
@@ -154,35 +109,9 @@ std::vector<storage::Tuple> buildCursos(std::size_t count, std::mt19937_64& rng)
   std::vector<storage::Tuple> rows;
   rows.reserve(count);
 
-  rows.push_back({std::int64_t{101},
-                  std::string{"Algoritmos y Estructuras de Datos"},
-                  std::int64_t{4},
-                  0.0,
-                  true,
-                  false});
-  rows.push_back({std::int64_t{102},
-                  std::string{"Bases de Datos; SQL"},
-                  std::int64_t{5},
-                  1499.95,
-                  true,
-                  true});
-  rows.push_back({std::int64_t{103},
-                  std::string{"Compiladores LL(1)"},
-                  std::int64_t{4},
-                  875.125,
-                  false,
-                  false});
-  rows.push_back({std::int64_t{104},
-                  std::string{},
-                  std::int64_t{1},
-                  9999.99,
-                  false,
-                  true});
-
   for (std::size_t i = rows.size(); i < count; ++i) {
     const auto codigo = static_cast<std::int64_t>(101 + i);
-    const std::string titulo =
-      std::string(kAreas[areaDist(rng)]) + " " + std::to_string(codigo);
+    const std::string titulo = std::string(kAreas[areaDist(rng)]);
     const auto creditos = credDist(rng);
     const double costo = static_cast<double>(costDist(rng)) / 100.0;
     const bool vigente = (boolDist(rng) == 1);
