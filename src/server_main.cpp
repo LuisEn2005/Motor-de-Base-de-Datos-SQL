@@ -109,23 +109,6 @@ int main(int argc, char* argv[]) {
     }
 
     const std::size_t tableCount = catalog.tableNames().size();
-    {
-        // Tablas declaradas en el catalogo pero sin archivo .dat: consultarlas devuelve un error
-        // de etapa Ejecucion. db_seed solo siembra estudiantes, cursos y matriculas.
-        std::vector<std::string> names = catalog.tableNames();
-        std::sort(names.begin(), names.end());
-        std::string missing;
-        for (const auto& name : names) {
-            const sem::TableInfo* t = catalog.findTable(name);
-            if (t && !std::filesystem::exists(t->storage)) {
-                missing += (missing.empty() ? "" : ", ") + name;
-            }
-        }
-        if (!missing.empty()) {
-            std::cerr << "Aviso: tablas del catalogo sin archivo de datos (consultarlas da ERROR Ejecucion): "
-                      << missing << '\n';
-        }
-    }
     const db::sql::SQLEngine engine(std::move(catalog));
 
     db::net::UniquePipe signalPipe;

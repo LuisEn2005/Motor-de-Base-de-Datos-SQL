@@ -141,15 +141,6 @@ std::vector<storage::Tuple> buildMatriculas(std::size_t count,
   std::vector<storage::Tuple> rows;
   rows.reserve(count);
 
-  rows.push_back({std::int64_t{1}, std::int64_t{1}, std::int64_t{101}, 20.0,
-                  std::string{"2026-2"}, true, false});
-  rows.push_back({std::int64_t{2}, std::int64_t{2}, std::int64_t{102}, 0.0,
-                  std::string{"2026-1"}, false, false});
-  rows.push_back({std::int64_t{3}, std::int64_t{3}, std::int64_t{103}, 10.5,
-                  std::string{"2025-2"}, false, true});
-  rows.push_back({std::int64_t{4}, std::int64_t{4}, std::int64_t{104}, 14.25,
-                  std::string{}, true, true});
-
   for (std::size_t i = rows.size() + 1; i <= count; ++i) {
     const auto id = static_cast<std::int64_t>(i);
     const auto idEst = estDist(rng);
