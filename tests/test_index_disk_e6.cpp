@@ -95,7 +95,7 @@ std::string serializeRows(const db::sql::SQLResponse& r) {
 
 } // namespace
 
-TEST_CASE(e6_index_scan_uses_btree_for_pk_and_and_chains_never_or) {
+TEST_CASE(e6_range_queries_use_the_bplus_leaf_chain_and_match_full_scan) {
     DiskIndexFixture fix;
     const db::sql::SQLEngine indexedEngine(fix.catalog, true, 16);
     const db::sql::SQLEngine seqEngine(fix.catalog, false);
@@ -106,7 +106,7 @@ TEST_CASE(e6_index_scan_uses_btree_for_pk_and_and_chains_never_or) {
     EXPECT_TRUE(indexedEngine.hasIndex("cursos"));
     EXPECT_TRUE(!indexedEngine.hasIndex("logs"));
 
-    // 1. Igualdad directa por PK y en cadena AND -> usa Index Scan (B-Tree, disco)
+    // 1. Igualdad directa por PK y en cadena AND -> usa Index Scan (B+Tree, disco)
     const std::vector<std::string> indexedQueries = {
         "SELECT * FROM estudiantes WHERE id = 750;",
         "SELECT nombre, edad FROM estudiantes WHERE id = 42;",
@@ -122,17 +122,36 @@ TEST_CASE(e6_index_scan_uses_btree_for_pk_and_and_chains_never_or) {
         const auto seqRes = seqEngine.query(sql);
         EXPECT_TRUE(idxRes.ok);
         EXPECT_TRUE(seqRes.ok);
-        EXPECT_EQ(idxRes.result.executionPlan, std::string("Index Scan (B-Tree, disco)"));
+        EXPECT_EQ(idxRes.result.executionPlan, std::string("Index Scan (B+Tree, disco)"));
         EXPECT_EQ(seqRes.result.executionPlan, std::string("Full Table Scan (disco)"));
         EXPECT_TRUE(idxRes.result.pageAccesses < seqRes.result.pageAccesses);
         EXPECT_EQ(serializeRows(idxRes), serializeRows(seqRes));
+    }
+    
+    const std::vector<std::string> rangeQueries = {
+        "SELECT * FROM estudiantes WHERE id >= 990;",
+        "SELECT id, nombre FROM estudiantes WHERE id > 100 AND id < 110;",
+        "SELECT id FROM estudiantes WHERE id <= 5;",
+        "SELECT id FROM estudiantes WHERE id > 200 AND edad >= 20 AND activo = TRUE;",
+        "SELECT * FROM estudiantes WHERE id > 5000;",              // vacia
+        "SELECT * FROM estudiantes WHERE id > 10 AND id < 5;",     // contradictoria
+        "SELECT codigo, titulo FROM cursos WHERE codigo >= 1090;",
+    };
+
+    for (const auto& sql : rangeQueries) {
+        const auto idx = indexedEngine.query(sql);
+        const auto seq = seqEngine.query(sql);
+        EXPECT_TRUE(idx.ok);
+        EXPECT_TRUE(seq.ok);
+        EXPECT_EQ(idx.result.executionPlan, std::string("Index Range Scan (B+Tree, disco)"));
+        EXPECT_EQ(seq.result.executionPlan, std::string("Full Table Scan (disco)"));
+        EXPECT_EQ(serializeRows(idx), serializeRows(seq));
     }
 
     // 2. Bajo OR o rangos o columna no indexada -> nunca usa indice (Full Table Scan)
     const std::vector<std::string> seqQueries = {
         "SELECT * FROM estudiantes WHERE id = 5 OR id = 10;",
         "SELECT * FROM estudiantes WHERE activo = TRUE AND id = 5 OR edad > 30;",
-        "SELECT * FROM estudiantes WHERE id >= 990;",
         "SELECT * FROM estudiantes WHERE edad = 20;",
         "SELECT * FROM logs WHERE mensaje = 'boot ok';",
     };
@@ -145,6 +164,19 @@ TEST_CASE(e6_index_scan_uses_btree_for_pk_and_and_chains_never_or) {
         EXPECT_EQ(idxRes.result.executionPlan, std::string("Full Table Scan (disco)"));
         EXPECT_EQ(serializeRows(idxRes), serializeRows(seqRes));
     }
+
+    const auto narrow = indexedEngine.query(
+        "SELECT * FROM estudiantes WHERE id > 100 AND id < 110;");
+    EXPECT_EQ(narrow.result.rows.size(), 9U);
+    EXPECT_TRUE(narrow.result.pageAccesses <
+                seqEngine.query("SELECT * FROM estudiantes WHERE id > 100 AND id < 110;")
+                    .result.pageAccesses);
+
+    // Rangos bajo OR o sobre columnas no indexadas siguen siendo Full Table Scan.
+    EXPECT_EQ(indexedEngine.query("SELECT * FROM estudiantes WHERE id > 5 OR id < 3;")
+                  .result.executionPlan, std::string("Full Table Scan (disco)"));
+    EXPECT_EQ(indexedEngine.query("SELECT * FROM estudiantes WHERE edad > 20;")
+                  .result.executionPlan, std::string("Full Table Scan (disco)"));
 }
 
 TEST_CASE(e6_index_scan_on_disk_is_thread_safe_across_eight_threads) {
@@ -163,13 +195,13 @@ TEST_CASE(e6_index_scan_on_disk_is_thread_safe_across_eight_threads) {
                                        std::to_string(100 + id) + " AND vigente = TRUE;";
                 const auto r1 = indexedEngine.query(q1);
                 const auto r2 = indexedEngine.query(q2);
-                if (!r1.ok || r1.result.executionPlan != "Index Scan (B-Tree, disco)" ||
+                if (!r1.ok || r1.result.executionPlan != "Index Scan (B+Tree, disco)" ||
                     r1.result.rows.size() != 1U ||
                     r1.result.rows[0].columns[0].second != std::to_string(id)) {
                     ++mismatches;
                     return;
                 }
-                if (!r2.ok || r2.result.executionPlan != "Index Scan (B-Tree, disco)") {
+                if (!r2.ok || r2.result.executionPlan != "Index Scan (B+Tree, disco)") {
                     ++mismatches;
                     return;
                 }

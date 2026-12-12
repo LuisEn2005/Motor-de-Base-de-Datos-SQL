@@ -113,7 +113,8 @@ public:
       output << "  #" << position + 1 << " promovida=" << event.promotedKey
              << " izquierda=" << event.leftKeyCount
              << " derecha=" << event.rightKeyCount
-             << " altura=" << event.treeHeight << '\n';
+             << " altura=" << event.treeHeight
+             << " tipo=" << (event.leaf ? "hoja" : "interno") << '\n';
     }
     if (shown < splitEvents_.size()) {
       output << "  ... " << splitEvents_.size() - shown
@@ -122,8 +123,9 @@ public:
     return output.str();
   }
 
-  [[nodiscard]] std::string treeReport(std::size_t maximumNodes = 32,
-                                       std::size_t maximumKeysPerNode = 12) const
+  [[nodiscard]] std::string treeReport(
+    std::size_t maximumNodes = 20,
+    std::size_t maximumKeysPerNode = 6) const
   {
     requireLoaded();
     std::ostringstream output;
@@ -139,12 +141,12 @@ public:
         output << (level == 0 ? "" : "\n") << "Nivel " << level << ": ";
       }
       output << '[';
-      const auto shownKeys = std::min(maximumKeysPerNode, node->entries().size());
+      const std::size_t shownKeys = std::min(maximumKeysPerNode, node->keyCount());
       for (std::size_t key = 0; key < shownKeys; ++key) {
         if (key != 0) output << ',';
-        output << node->entries()[key].key;
+        output << node->keyAt(key);
       }
-      if (shownKeys < node->entries().size()) output << ",...";
+      if (shownKeys < node->keyCount()) output << ",...";
       output << "] ";
       ++shown;
       for (const auto& child : node->children()) {

@@ -25,8 +25,7 @@ std::size_t verifyNode(const db::index::BTreeNode* node, std::size_t degree,
     }
 
     for (std::size_t position = 1; position < keyCount; ++position) {
-        EXPECT_TRUE(node->entries()[position - 1].key <
-                    node->entries()[position].key);
+        EXPECT_TRUE(node->keyAt(position - 1) < node->keyAt(position));
     }
 
     if (node->isLeaf()) {
@@ -39,10 +38,9 @@ std::size_t verifyNode(const db::index::BTreeNode* node, std::size_t degree,
     }
 
     EXPECT_EQ(node->children().size(), keyCount + 1);
-    std::size_t total = keyCount;
+    std::size_t total = 0;                       // antes: keyCount
     for (const auto& child : node->children()) {
-        total += verifyNode(child.get(), degree, false, depth + 1,
-                            expectedLeafDepth);
+        total += verifyNode(child.get(), degree, false, depth + 1, expectedLeafDepth);
     }
     return total;
 }

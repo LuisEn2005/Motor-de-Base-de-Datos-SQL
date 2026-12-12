@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 #include <shared_mutex>
+#include <algorithm>
 
 namespace db::sql {
 
@@ -96,6 +97,76 @@ inline std::optional<std::int64_t> extractIndexKey(const sem::ExprNode* expr, co
     return std::nullopt;
 }
 
+struct IndexRange {
+    std::optional<std::int64_t> low;
+    std::optional<std::int64_t> high;
+    bool lowInclusive  = true;
+    bool highInclusive = true;
+
+    bool bounded() const { return low.has_value() || high.has_value(); }
+    bool isPoint() const {
+        return low && high && *low == *high && lowInclusive && highInclusive;
+    }
+    void tightenLow(std::int64_t v, bool inclusive) {
+        if (!low || v > *low || (v == *low && !inclusive)) { low = v; lowInclusive = inclusive; }
+    }
+    void tightenHigh(std::int64_t v, bool inclusive) {
+        if (!high || v < *high || (v == *high && !inclusive)) { high = v; highInclusive = inclusive; }
+    }
+};
+
+inline sem::BinaryOp flipComparison(sem::BinaryOp op)
+{
+    switch (op) {
+        case sem::BinaryOp::LT: return sem::BinaryOp::GT;
+        case sem::BinaryOp::GT: return sem::BinaryOp::LT;
+        case sem::BinaryOp::LE: return sem::BinaryOp::GE;
+        case sem::BinaryOp::GE: return sem::BinaryOp::LE;
+        default:                return op;
+    }
+}
+
+inline void collectIndexBounds(const sem::ExprNode* expr, const std::string& indexCol,
+                               IndexRange& range)
+{
+    if (!expr || expr->kind() != sem::NodeKind::BINARY_EXPR) return;
+    const auto* bin = static_cast<const sem::BinaryExprNode*>(expr);
+
+    if (bin->op == sem::BinaryOp::AND) {
+        collectIndexBounds(bin->left.get(), indexCol, range);
+        collectIndexBounds(bin->right.get(), indexCol, range);
+        return;
+    }
+    if (bin->op == sem::BinaryOp::OR || bin->op == sem::BinaryOp::NEQ) return;
+
+    const sem::ExprNode* a = bin->left.get();
+    const sem::ExprNode* b = bin->right.get();
+    sem::BinaryOp op = bin->op;
+    if (a->kind() == sem::NodeKind::LITERAL) { std::swap(a, b); op = flipComparison(op); }
+    if (a->kind() != sem::NodeKind::COLUMN || b->kind() != sem::NodeKind::LITERAL) return;
+
+    const auto* col = static_cast<const sem::ColumnNode*>(a);
+    const auto* lit = static_cast<const sem::LiteralNode*>(b);
+    if (col->columnName != indexCol || lit->literalType != sem::DataType::INT) return;
+
+    const std::int64_t v = lit->intValue;
+    switch (op) {
+        case sem::BinaryOp::EQ: range.tightenLow(v, true);  range.tightenHigh(v, true);  break;
+        case sem::BinaryOp::GT: range.tightenLow(v, false); break;
+        case sem::BinaryOp::GE: range.tightenLow(v, true);  break;
+        case sem::BinaryOp::LT: range.tightenHigh(v, false); break;
+        case sem::BinaryOp::LE: range.tightenHigh(v, true);  break;
+        default: break;
+    }
+}
+
+inline IndexRange extractIndexRange(const sem::ExprNode* expr, const std::string& indexCol)
+{
+    IndexRange range;
+    collectIndexBounds(expr, indexCol, range);
+    return range;
+}
+
 class QueryExecutor {
 public:
     // Modo DISCO: las tablas se leen de TableInfo::storage (con indice B-Tree opcional).
@@ -159,16 +230,16 @@ public:
             std::shared_lock<std::shared_mutex> readLock;
             if (runtime) readLock = std::shared_lock<std::shared_mutex>(runtime->mutex);
 
-            std::optional<std::int64_t> key;
+            IndexRange range;
             const index::TableIndex* tableIndex = nullptr;
             if (runtime && registry_->useIndexes() && runtime->index && where) {
                 tableIndex = &*runtime->index;
-                key = extractIndexKey(where, tableIndex->columnName);
+                range = extractIndexRange(where, tableIndex->columnName);
             }
 
-            if (key && tableIndex != nullptr) {
-                result.executionPlan = "Index Scan (B-Tree, disco)";
-                const auto found = tableIndex->tree.search(*key);
+            if (tableIndex != nullptr && range.isPoint()) {
+                result.executionPlan = "Index Scan (B+Tree, disco)";
+                const auto found = tableIndex->tree.search(*range.low);
                 result.pageAccesses = found.pageAccesses;
                 if (found.found) {
                     if (auto rec = storage::TableScanner::readRecord(table->storage, found.rowId)) {
@@ -176,8 +247,22 @@ public:
                         consider(rec->tuple);
                     }
                 }
+            } else if (tableIndex != nullptr && range.bounded()) {
+                // B+Tree: un descenso hasta la hoja inicial y recorrido por la cadena de hojas.
+                result.executionPlan = "Index Range Scan (B+Tree, disco)";
+                std::vector<storage::RowID> ids;
+                const auto stats = tableIndex->tree.scanRange(
+                    range.low, range.lowInclusive, range.high, range.highInclusive,
+                    [&](index::Key, storage::RowID id) { ids.push_back(id); });
+                // Orden de almacenamiento = mismo orden de filas que un Full Table Scan.
+                std::sort(ids.begin(), ids.end());
+                std::size_t dataPages = 0;
+                for (const auto& rec :
+                     storage::TableScanner::readRecords(table->storage, ids, dataPages)) {
+                    consider(rec.tuple);
+                }
+                result.pageAccesses = stats.pageAccesses + dataPages;
             } else {
-                // === DISCO: Full Table Scan con un lector propio de esta consulta ===
                 storage::TableScanner scanner(table->storage);
                 storage::Record record;
                 while (scanner.next(record)) consider(record.tuple);

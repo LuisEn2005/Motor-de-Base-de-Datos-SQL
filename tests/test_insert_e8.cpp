@@ -17,6 +17,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <set>
 
 namespace {
 
@@ -116,7 +117,7 @@ TEST_CASE(insert_from_one_client_is_visible_to_another_client_over_tcp) {
         const auto one = roundTrip(c2.get(), "SELECT * FROM productos WHERE id = 3;");
         EXPECT_TRUE(one.rfind("OK 1 ", 0) == 0);
         EXPECT_TRUE(one.find("Regla") != std::string::npos);
-        EXPECT_TRUE(one.find("Index Scan (B-Tree, disco)") != std::string::npos);
+        EXPECT_TRUE(one.find("Index Scan (B+Tree, disco)") != std::string::npos);
         EXPECT_TRUE(roundTrip(c2.get(), "SELECT * FROM productos;").rfind("OK 3 ", 0) == 0);
     }
     server.stop();
@@ -132,7 +133,7 @@ TEST_CASE(inserted_rows_survive_an_engine_restart) {
     EXPECT_TRUE(r.ok);
     EXPECT_EQ(r.result.rows.size(), 1U);
     EXPECT_EQ(r.result.rows[0].columns[0].second, std::string("Persistente"));
-    EXPECT_EQ(r.result.executionPlan, std::string("Index Scan (B-Tree, disco)"));
+    EXPECT_EQ(r.result.executionPlan, std::string("Index Scan (B+Tree, disco)"));
 }
 
 TEST_CASE(duplicate_primary_key_is_rejected_with_and_without_index) {
@@ -157,7 +158,7 @@ TEST_CASE(insert_creates_missing_table_file_and_its_index) {
     const auto r = f.q("SELECT * FROM nueva WHERE id = 1;");
     EXPECT_TRUE(r.ok);
     EXPECT_EQ(r.result.rows.size(), 1U);
-    EXPECT_EQ(r.result.executionPlan, std::string("Index Scan (B-Tree, disco)"));
+    EXPECT_EQ(r.result.executionPlan, std::string("Index Scan (B+Tree, disco)"));
     EXPECT_TRUE(!f.q("INSERT INTO nueva VALUES (1, 'b');").ok);
 }
 
@@ -222,4 +223,42 @@ TEST_CASE(racing_inserts_of_the_same_key_let_exactly_one_win) {
     for (auto& th : threads) th.join();
     EXPECT_EQ(wins.load(), 1);
     EXPECT_EQ(f.count("SELECT * FROM productos WHERE id = 5000;"), 1U);
+}
+
+TEST_CASE(range_selects_stay_consistent_while_inserting) {
+    InsertFixture f;
+    const db::sql::SQLEngine& engine = f.engine;
+    std::atomic<bool> done{false};
+    std::atomic<int> bad{0};
+
+    std::vector<std::thread> readers, writers;
+    for (int r = 0; r < 4; ++r) {
+        readers.emplace_back([&] {
+            while (!done.load()) {
+                const auto res = engine.query(
+                    "SELECT id FROM productos WHERE id >= 1000 AND id < 1400;");
+                if (!res.ok) { ++bad; continue; }
+                std::set<std::string> seen;
+                for (const auto& row : res.result.rows) seen.insert(row.columns[0].second);
+                if (seen.size() != res.result.rows.size()) ++bad;     // sin duplicados
+            }
+        });
+    }
+    for (int w = 0; w < 4; ++w) {
+        writers.emplace_back([&, w] {
+            for (int i = 0; i < 100; ++i) {
+                const int id = 1000 + w * 100 + i;
+                if (!engine.query("INSERT INTO productos VALUES (" + std::to_string(id) +
+                                  ", 'n', 1.5, TRUE);").ok) ++bad;
+            }
+        });
+    }
+    for (auto& t : writers) t.join();
+    done.store(true);
+    for (auto& t : readers) t.join();
+
+    EXPECT_EQ(bad.load(), 0);
+    const auto all = engine.query("SELECT id FROM productos WHERE id >= 1000 AND id < 1400;");
+    EXPECT_EQ(all.result.executionPlan, std::string("Index Range Scan (B+Tree, disco)"));
+    EXPECT_EQ(all.result.rows.size(), 400U);
 }

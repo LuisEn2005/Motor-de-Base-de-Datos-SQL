@@ -108,6 +108,55 @@ public:
     return Record{id, TupleSerializer::deserialize(*bytes)};
   }
 
+  [[nodiscard]] static std::vector<Record> readRecords(const std::string& path,
+                                                       const std::vector<RowID>& ids,
+                                                       std::size_t& pagesRead)
+  {
+    pagesRead = 0;
+    std::vector<Record> out;
+    if (ids.empty()) return out;
+
+    std::ifstream file(path, std::ios::binary | std::ios::in);
+    if (!file.is_open()) {
+      throw std::runtime_error("TableScanner: no se pudo abrir " + path);
+    }
+    file.seekg(0, std::ios::end);
+    const auto endPos = file.tellg();
+    if (endPos < 0 || !file) {
+      throw std::runtime_error("TableScanner: no se pudo leer tamaño de " + path);
+    }
+    const auto totalBytes = static_cast<std::size_t>(endPos);
+    if (totalBytes % PAGE_SIZE != 0) {
+      throw std::runtime_error("TableScanner: tamaño de archivo invalido: " + path);
+    }
+    const auto totalPages = totalBytes / PAGE_SIZE;
+
+    std::optional<Page> current;
+    PageID currentId = INVALID_PAGE_ID;
+    for (const RowID id : ids) {
+      if (!isValidRowID(id)) continue;
+      const auto pId = pageID(id);
+      if (pId > totalPages) continue;
+      if (!current || pId != currentId) {
+        std::vector<std::uint8_t> raw(PAGE_SIZE);
+        file.clear();
+        file.seekg(offsetOf(pId));
+        file.read(reinterpret_cast<char*>(raw.data()),
+                  static_cast<std::streamsize>(PAGE_SIZE));
+        if (!file || file.gcount() != static_cast<std::streamsize>(PAGE_SIZE)) {
+          throw std::runtime_error("TableScanner: fallo de lectura de pagina");
+        }
+        current.emplace(std::move(raw));
+        currentId = pId;
+        ++pagesRead;
+      }
+      const auto bytes = current->get(slotID(id));
+      if (!bytes) continue;
+      out.push_back(Record{id, TupleSerializer::deserialize(*bytes)});
+    }
+    return out;
+  }
+
   [[nodiscard]] const std::string& path() const noexcept { return m_path; }
   [[nodiscard]] std::size_t pageCount() const noexcept { return m_pageCount; }
   [[nodiscard]] std::size_t pageAccesses() const noexcept { return m_pageAccesses; }

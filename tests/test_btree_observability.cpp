@@ -21,8 +21,13 @@ TEST_CASE(split_observer_reports_real_node_divisions) {
     EXPECT_EQ(events.size(), tree.splitCount());
     EXPECT_TRUE(tree.height() > 1U);
     for (const auto& event : events) {
-        EXPECT_EQ(event.leftKeyCount, 1U);
-        EXPECT_EQ(event.rightKeyCount, 1U);
+        if (event.leaf) {
+            EXPECT_EQ(event.leftKeyCount, 2U);
+            EXPECT_EQ(event.rightKeyCount, 2U);
+        } else {
+            EXPECT_EQ(event.leftKeyCount, 2U);
+            EXPECT_EQ(event.rightKeyCount, 1U);
+        }
         EXPECT_TRUE(event.parentKeyCount >= 1U);
         EXPECT_TRUE(event.treeHeight >= 2U);
     }
