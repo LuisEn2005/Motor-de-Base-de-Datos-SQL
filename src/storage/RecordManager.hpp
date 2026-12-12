@@ -14,6 +14,7 @@ class RecordManager {
 public:
   RecordManager() = default;
   explicit RecordManager(const std::string& path) : m_pages(path) {}
+  RecordManager(const std::string& path, Durability durability) : m_pages(path, durability) {}
 
   RowID insert(Tuple tuple) { return m_pages.insert(std::move(tuple)); }
   [[nodiscard]] std::optional<Record> get(RowID id) const { return m_pages.get(id); }

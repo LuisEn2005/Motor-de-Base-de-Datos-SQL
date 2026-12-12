@@ -131,7 +131,8 @@ private:
         const std::filesystem::path path(table.storage);
         std::error_code ec;
         if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
-        rt.writer = std::make_unique<storage::RecordManager>(table.storage);   // crea el .dat si falta
+                rt.writer = std::make_unique<storage::RecordManager>(table.storage,
+                                                             storage::Durability::Fsync);  // crea el .dat si falta
     }
 
     static bool pkExistsByScan(const sem::TableInfo& table, std::size_t ordinal,

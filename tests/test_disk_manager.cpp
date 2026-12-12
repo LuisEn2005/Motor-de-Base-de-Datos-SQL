@@ -119,3 +119,18 @@ TEST_CASE(disk_page_with_erased_slots_round_trips) {
   EXPECT_TRUE(!page.get(0).has_value());
   EXPECT_TRUE(*page.get(1) == Page::Buffer(20, 0xB2));
 }
+
+TEST_CASE(disk_fsync_mode_writes_and_reopens_correctly) {
+  TempFile file("db_test_fsync.dat");
+  {
+    DiskManager disk(file.path, DiskManager::OpenMode::ReadWriteCreate,
+                     storage::Durability::Fsync);
+    disk.writePage(1, pageWith(0x42));
+    disk.writePage(2, pageWith(0x43));
+    disk.writePage(1, pageWith(0x44, 30));   // sobrescritura tambien sincroniza
+  }
+  DiskManager reopened(file.path);
+  EXPECT_EQ(reopened.pageCount(), 2U);
+  EXPECT_TRUE(*reopened.readPage(1).get(0) == Page::Buffer(30, 0x44));
+  EXPECT_TRUE(*reopened.readPage(2).get(0) == Page::Buffer(10, 0x43));
+}

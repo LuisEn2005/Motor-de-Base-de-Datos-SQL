@@ -20,8 +20,9 @@ namespace storage {
 
 class PageManager {
 public:
-  PageManager() : PageManager(temporaryPath(), true) {}
-  explicit PageManager(const std::string& path) : PageManager(path, false) {}
+  PageManager() : PageManager(temporaryPath(), true, Durability::Flush) {}
+  explicit PageManager(const std::string& path, Durability durability = Durability::Flush)
+    : PageManager(path, false, durability) {}
 
   PageManager(const PageManager&) = delete;
   PageManager& operator=(const PageManager&) = delete;
@@ -123,9 +124,9 @@ public:
   [[nodiscard]] std::size_t pageCount() const { return m_disk->pageCount(); }
 
 private:
-  PageManager(const std::string& path, bool temporary)
+  PageManager(const std::string& path, bool temporary, Durability durability)
     : m_path(path), m_temporary(temporary),
-      m_disk(std::make_unique<DiskManager>(path))
+      m_disk(std::make_unique<DiskManager>(path, DiskManager::OpenMode::ReadWriteCreate, durability))
   {
     for (std::size_t p = 1; p <= m_disk->pageCount(); ++p) {
       const auto page = m_disk->readPage(static_cast<PageID>(p));
