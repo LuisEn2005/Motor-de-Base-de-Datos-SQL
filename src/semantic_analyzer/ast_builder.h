@@ -16,6 +16,14 @@ namespace sem {
     std::string error;
   };
 
+  struct StatementBuildResult {
+    std::unique_ptr<SelectStmtNode> select;   // exactamente uno de los dos si ok
+    std::unique_ptr<InsertStmtNode> insert;
+    bool ok = false;
+    std::string error;
+  };
+
+  StatementBuildResult buildStatement(const std::vector<Token>& tokens, const std::vector<int>& productions);
   BuildResult buildAst(const std::vector<Token>& tokens, const std::vector<int>& productions);
 
 }

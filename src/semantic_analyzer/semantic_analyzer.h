@@ -13,6 +13,7 @@ namespace sem {
       explicit SemanticAnalyzer(const CatalogManager& catalog) : catalog(catalog) {}
 
       bool analyze(SelectStmtNode& ast);
+      bool analyze(InsertStmtNode& ast);
 
       const std::vector<SemanticDiagnostic>& diagnostics() const { return diags; }
 

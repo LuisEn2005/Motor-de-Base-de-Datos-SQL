@@ -9,6 +9,9 @@ enum class TokenType {
     KEYWORD_WHERE,
     KEYWORD_AND,
     KEYWORD_OR,
+    KEYWORD_INSERT,
+    KEYWORD_INTO,
+    KEYWORD_VALUES,
 
     IDENTIFIER,
     INTEGER_LITERAL,
@@ -26,6 +29,8 @@ enum class TokenType {
     COMMA,            // ,
     SEMICOLON,        // ;
     STAR,             // *
+    LEFT_PAREN,       // (
+    RIGHT_PAREN,      // )
 
     TOKEN_EOF,        // Fin de entrada
 };

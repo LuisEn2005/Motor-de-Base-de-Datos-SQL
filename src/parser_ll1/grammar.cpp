@@ -40,6 +40,13 @@ std::vector<Production> buildProductions() {
         /* 23 */ {N::VALUE,       {t(T::STRING)}},
         /* 24 */ {N::VALUE,       {t(T::ID)}},
         /* 25 */ {N::VALUE,       {t(T::BOOL)}},
+        /* 26 */ {N::STMT,         {n(N::QUERY)}},
+        /* 27 */ {N::STMT,         {n(N::INSERT_STMT)}},
+        /* 28 */ {N::INSERT_STMT,  {t(T::INSERT), t(T::INTO), t(T::ID), t(T::VALUES),
+                                    t(T::LPAREN), n(N::VALUE_LIST), t(T::RPAREN), t(T::SEMI)}},
+        /* 29 */ {N::VALUE_LIST,   {n(N::VALUE), n(N::VALUE_LIST_P)}},
+        /* 30 */ {N::VALUE_LIST_P, {t(T::COMMA), n(N::VALUE), n(N::VALUE_LIST_P)}},
+        /* 31 */ {N::VALUE_LIST_P, {}},
     };
 }
 
@@ -50,7 +57,7 @@ const std::vector<Production>& productions() {
     return prods;
 }
 
-NonTerminal startSymbol() { return NonTerminal::QUERY; }
+NonTerminal startSymbol() { return NonTerminal::STMT; }
 
 std::string toString(Terminal x) {
     switch (x) {
@@ -74,6 +81,11 @@ std::string toString(Terminal x) {
         case T::SEMI:   return ";";
         case T::STAR:   return "*";
         case T::END:    return "$";
+        case T::INSERT: return "INSERT";
+        case T::INTO:   return "INTO";
+        case T::VALUES: return "VALUES";
+        case T::LPAREN: return "(";
+        case T::RPAREN: return ")";
         default:        return "?";
     }
 }
@@ -91,6 +103,10 @@ std::string toString(NonTerminal x) {
         case N::PRED:        return "Pred";
         case N::REL_OP:      return "RelOp";
         case N::VALUE:       return "Value";
+        case N::STMT:         return "Stmt";
+        case N::INSERT_STMT:  return "InsertStmt";
+        case N::VALUE_LIST:   return "ValueList";
+        case N::VALUE_LIST_P: return "ValueListP";
         default:             return "?";
     }
 }
@@ -115,7 +131,7 @@ std::string describe(Terminal x) {
         case T::BOOL:   return "booleano";
         case T::END:    return "fin de entrada";
         case T::EQ: case T::NEQ: case T::LT: case T::GT: case T::LE: case T::GE:
-        case T::COMMA: case T::SEMI: case T::STAR:
+        case T::COMMA: case T::SEMI: case T::STAR: case T::LPAREN: case T::RPAREN:
             return "'" + toString(x) + "'";
         default:        return toString(x);
     }

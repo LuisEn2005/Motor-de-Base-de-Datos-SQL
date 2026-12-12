@@ -138,7 +138,7 @@ TEST_CASE(identifiers_that_start_with_true_stay_identifiers) {
 }
 
 TEST_CASE(grammar_with_boolean_is_still_ll1) {
-    EXPECT_EQ(ll1::productions().size(), 25U);
+    EXPECT_EQ(ll1::productions().size(), 31U);
 
     const auto& table = ll1::defaultParseTable();
     EXPECT_TRUE(table.conflicts.empty());

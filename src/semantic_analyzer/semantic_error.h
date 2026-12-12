@@ -13,7 +13,9 @@ namespace sem {
     TYPE_MISMATCH,
     LOGICAL_OPERAND_NOT_BOOLEAN,
     DUPLICATE_COLUMN,
-    LITERAL_OUT_OF_RANGE
+    LITERAL_OUT_OF_RANGE,
+    VALUE_COUNT_MISMATCH,
+    VALUE_NOT_LITERAL
   };
 
   struct SemanticDiagnostic {
@@ -33,6 +35,8 @@ namespace sem {
       case SemanticErrorKind::LOGICAL_OPERAND_NOT_BOOLEAN: return "LOGICAL_OPERAND_NOT_BOOLEAN";
       case SemanticErrorKind::DUPLICATE_COLUMN:            return "DUPLICATE_COLUMN";
       case SemanticErrorKind::LITERAL_OUT_OF_RANGE:        return "LITERAL_OUT_OF_RANGE";
+      case SemanticErrorKind::VALUE_COUNT_MISMATCH:        return "VALUE_COUNT_MISMATCH";
+      case SemanticErrorKind::VALUE_NOT_LITERAL:           return "VALUE_NOT_LITERAL";
     }
     return "UNKNOWN";
   }

@@ -21,17 +21,25 @@ namespace sem {
     struct BuildError : std::runtime_error {
       using std::runtime_error::runtime_error;
     };
+    
+    struct Parsed {
+      std::unique_ptr<SelectStmtNode> select;
+      std::unique_ptr<InsertStmtNode> insert;
+    };
 
     class Builder {
       public:
         Builder(const std::vector<Token>& toks, const std::vector<int>& prods)
           : tokens(toks), prods(prods) {}
 
-        std::unique_ptr<SelectStmtNode> build() {
-          auto root = query();
+        Parsed build() {
+          Parsed out;
+          int p = nextProduction(NonTerminal::STMT);                // 26 o 27
+          if (p == 26) out.select = query();
+          else         out.insert = insertStmt();
           if (prodPos != prods.size())
             fail("sobran producciones sin consumir");
-          return root;
+          return out;
         }
 
       private:
@@ -86,6 +94,34 @@ namespace sem {
           stmt->whereClause = whereOpt();
           expect(TokenType::SEMICOLON, "';'");
           return stmt;
+        }
+
+        // InsertStmt -> INSERT INTO id VALUES ( ValueList ) ;
+        std::unique_ptr<InsertStmtNode> insertStmt() {
+          nextProduction(NonTerminal::INSERT_STMT);                 // 28
+          const Token& ins = expect(TokenType::KEYWORD_INSERT, "INSERT");
+          auto stmt = std::make_unique<InsertStmtNode>(ins.line, ins.column);
+          expect(TokenType::KEYWORD_INTO, "INTO");
+          const Token& tbl = expect(TokenType::IDENTIFIER, "nombre de tabla");
+          stmt->table = std::make_unique<TableRefNode>(tbl.line, tbl.column, tbl.lexeme);
+          expect(TokenType::KEYWORD_VALUES, "VALUES");
+          expect(TokenType::LEFT_PAREN, "'('");
+          stmt->values = valueList();
+          expect(TokenType::RIGHT_PAREN, "')'");
+          expect(TokenType::SEMICOLON, "';'");
+          return stmt;
+        }
+
+        // ValueList -> Value ValueListP   (ValueListP -> , Value ValueListP | eps)
+        std::vector<ExprPtr> valueList() {
+          nextProduction(NonTerminal::VALUE_LIST);                  // 29
+          std::vector<ExprPtr> list;
+          list.push_back(value());
+          while (nextProduction(NonTerminal::VALUE_LIST_P) == 30) { // 31 = eps
+            expect(TokenType::COMMA, "','");
+            list.push_back(value());
+          }
+          return list;
         }
 
         NodeList selectList() {
@@ -205,17 +241,30 @@ namespace sem {
 
   } // namespace
 
-  BuildResult buildAst(const std::vector<Token>& tokens, const std::vector<int>& productions) {
-    BuildResult result;
+  StatementBuildResult buildStatement(const std::vector<Token>& tokens, const std::vector<int>& productions) {
+    StatementBuildResult result;
     try {
       Builder b(tokens, productions);
-      result.ast = b.build();
+      Parsed p = b.build();
+      result.select = std::move(p.select);
+      result.insert = std::move(p.insert);
       result.ok = true;
     } catch (const BuildError& e) {
-      result.ast.reset();
+      result.select.reset();
+      result.insert.reset();
       result.ok = false;
       result.error = e.what();
     }
+    return result;
+  }
+
+  BuildResult buildAst(const std::vector<Token>& tokens, const std::vector<int>& productions) {
+    BuildResult result;
+    auto st = buildStatement(tokens, productions);
+    if (!st.ok) { result.error = st.error; return result; }
+    if (!st.select) { result.error = "AST: la sentencia no es un SELECT"; return result; }
+    result.ast = std::move(st.select);
+    result.ok = true;
     return result;
   }
 

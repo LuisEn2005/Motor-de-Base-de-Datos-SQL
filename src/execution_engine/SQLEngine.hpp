@@ -126,22 +126,29 @@ private:
 
         // ── 3. CONSTRUCCIÓN DEL AST ────────────────────────────
         stage = "AST";
-        sem::BuildResult buildResult = sem::buildAst(tokens, parseResult.productions);
-
-        if (!buildResult.ok || !buildResult.ast) {
+        sem::StatementBuildResult built = sem::buildStatement(tokens, parseResult.productions);
+        if (!built.ok || (!built.select && !built.insert)) {
             resp.stage    = "AST";
-            resp.errorMsg = buildResult.error;
+            resp.errorMsg = built.error;
             return resp;
         }
 
         // ── 4. ANÁLISIS SEMÁNTICO ──────────────────────────────
         stage = "Semantico";
         sem::SemanticAnalyzer semAnalyzer(catalog_);
-        semAnalyzer.analyze(*buildResult.ast);
+        if (built.insert) semAnalyzer.analyze(*built.insert);
+        else              semAnalyzer.analyze(*built.select);
 
         if (semAnalyzer.hasErrors()) {
             resp.stage    = "Semantico";
             resp.errorMsg = formatSemDiagnostics(semAnalyzer.diagnostics());
+            return resp;
+        }
+
+        if (built.insert) {                       // TODO A3: ejecutar el INSERT
+            stage = "Ejecucion";
+            resp.stage    = "Ejecucion";
+            resp.errorMsg = "INSERT validado, ejecucion pendiente (A3)";
             return resp;
         }
 
@@ -150,7 +157,7 @@ private:
         const QueryExecutor executor = records_
             ? QueryExecutor(catalog_, *records_, index_, indexedColumn_)
             : QueryExecutor(catalog_, &diskIndexes_);
-        resp.result = executor.execute(*buildResult.ast);
+        resp.result = executor.execute(*built.select);
 
         if (!resp.result.ok) {
             resp.stage    = "Ejecucion";

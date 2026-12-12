@@ -10,7 +10,7 @@
 
 namespace sem {
 
-  enum class NodeKind { SELECT_STMT, TABLE_REF, STAR, COLUMN, LITERAL, BINARY_EXPR };
+  enum class NodeKind { SELECT_STMT, TABLE_REF, STAR, COLUMN, LITERAL, BINARY_EXPR, INSERT_STMT};
   enum class BinaryOp { EQ, NEQ, LT, GT, LE, GE, AND, OR };
 
   inline bool isLogical(BinaryOp op)    { return op == BinaryOp::AND || op == BinaryOp::OR; }
@@ -23,6 +23,7 @@ namespace sem {
   class ColumnNode;
   class LiteralNode;
   class BinaryExprNode;
+  class InsertStmtNode;
 
   class AstVisitor {
     public:
@@ -33,6 +34,7 @@ namespace sem {
       virtual void visit(ColumnNode& n) = 0;
       virtual void visit(LiteralNode& n) = 0;
       virtual void visit(BinaryExprNode& n) = 0;
+      virtual void visit(InsertStmtNode& n) = 0;
   };
 
   class ASTNode {
@@ -114,5 +116,14 @@ namespace sem {
       void accept(AstVisitor& v) override { v.visit(*this); }
   };
 
+  class InsertStmtNode : public ASTNode {
+    public:
+      std::unique_ptr<TableRefNode> table;
+      std::vector<std::unique_ptr<ExprNode>> values;   // literales, en el orden dado
+
+      InsertStmtNode(int l, int c) : ASTNode(l, c) {}
+      NodeKind kind() const override { return NodeKind::INSERT_STMT; }
+      void accept(AstVisitor& v) override { v.visit(*this); }
+  };
 }
 #endif

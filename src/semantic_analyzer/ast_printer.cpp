@@ -54,6 +54,8 @@ namespace sem {
         }
         case NodeKind::BINARY_EXPR:
           return "BinaryExprNode(" + opSymbol(static_cast<const BinaryExprNode&>(n).op) + ")" + typeSuffix(n);
+        case NodeKind::INSERT_STMT:
+          return "InsertStmtNode";
       }
       return "?";
     }

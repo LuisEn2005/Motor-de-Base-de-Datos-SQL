@@ -36,7 +36,10 @@ Lexer::Lexer(std::string source) : src(std::move(source)) {
         {"FROM",   TokenType::KEYWORD_FROM},
         {"WHERE",  TokenType::KEYWORD_WHERE},
         {"AND",    TokenType::KEYWORD_AND},
-        {"OR",     TokenType::KEYWORD_OR}
+        {"OR",     TokenType::KEYWORD_OR},
+        {"INSERT", TokenType::KEYWORD_INSERT},
+        {"INTO",   TokenType::KEYWORD_INTO},
+        {"VALUES", TokenType::KEYWORD_VALUES}
     };
 }
 
@@ -227,6 +230,8 @@ std::optional<Token> Lexer::scanOperator(int startLine, int startColumn) {
     switch (c) {
         case ',': return Token{TokenType::COMMA,     ",", ",", startLine, startColumn};
         case '*': return Token{TokenType::STAR,      "*", "*", startLine, startColumn};
+        case '(': return Token{TokenType::LEFT_PAREN,  "(", "(", startLine, startColumn};
+        case ')': return Token{TokenType::RIGHT_PAREN, ")", ")", startLine, startColumn};
         case ';': return Token{TokenType::SEMICOLON, ";", ";", startLine, startColumn};
         case '=': return Token{TokenType::EQUAL,     "=", "=", startLine, startColumn};
         case '>':
@@ -291,7 +296,7 @@ std::optional<Token> Lexer::scanToken() {
     if (c == '\'') return scanString(startLine, startColumn);
 
     switch (c) {
-        case ',': case ';': case '*': case '=': case '<': case '>': case '!':
+        case ',': case ';': case '*': case '=': case '<': case '>': case '!': case '(': case ')':
             return scanOperator(startLine, startColumn);
         default:
             return scanInvalid(startLine, startColumn);

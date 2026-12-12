@@ -22,6 +22,11 @@ std::string tokenTypeToString(TokenType type) {
         case TokenType::SEMICOLON:      return "SEMICOLON";
         case TokenType::STAR:           return "STAR";
         case TokenType::TOKEN_EOF:      return "EOF";
+        case TokenType::KEYWORD_INSERT: return "KEYWORD_INSERT";
+        case TokenType::KEYWORD_INTO:   return "KEYWORD_INTO";
+        case TokenType::KEYWORD_VALUES: return "KEYWORD_VALUES";
+        case TokenType::LEFT_PAREN:     return "LEFT_PAREN";
+        case TokenType::RIGHT_PAREN:    return "RIGHT_PAREN";
     }
     return "UNKNOWN";
 }

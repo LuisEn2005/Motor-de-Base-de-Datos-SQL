@@ -15,9 +15,10 @@ namespace ll1 {
 // Terminales de la gramatica (uno por cada clase de token del lexer).
 enum class Terminal {
     SELECT, FROM, WHERE, AND, OR,
+    INSERT, INTO, VALUES,
     ID, INT, FLOAT, STRING, BOOL,
     EQ, NEQ, LT, GT, LE, GE,
-    COMMA, SEMI, STAR,
+    COMMA, SEMI, STAR, LPAREN, RPAREN,
     END,                       // '$': fin de entrada
     COUNT_                     // centinela, no es un terminal
 };
@@ -26,6 +27,7 @@ enum class NonTerminal {
     QUERY, SELECT_LIST, ID_LIST_P, WHERE_OPT,
     COND, COND_P, AND_COND, AND_P,
     PRED, REL_OP, VALUE,
+    STMT, INSERT_STMT, VALUE_LIST, VALUE_LIST_P,
     COUNT_                     // centinela, no es un no terminal
 };
 

@@ -61,6 +61,46 @@ namespace sem {
       n.selectList = std::move(newSelectList);
     }
 
+    void visit(InsertStmtNode& n) override {
+      if (n.table) n.table->accept(*this);   // TABLE_NOT_FOUND o fija currentTable
+
+      // Cada valor debe ser un literal; visit(LiteralNode) valida el rango.
+      for (auto& v : n.values) {
+        if (v->kind() != NodeKind::LITERAL) {
+          const std::string subj = v->kind() == NodeKind::COLUMN
+              ? static_cast<ColumnNode&>(*v).columnName : "";
+          addError(v->line, v->column, SemanticErrorKind::VALUE_NOT_LITERAL,
+              "INSERT solo admite literales como valores", subj);
+          continue;
+        }
+        v->accept(*this);
+      }
+
+      if (currentTable.empty()) return;
+      const TableInfo* table = catalog.findTable(currentTable);
+      if (!table) return;
+
+      if (n.values.size() != table->columns.size()) {
+        addError(n.line, n.column, SemanticErrorKind::VALUE_COUNT_MISMATCH,
+            "La tabla tiene " + std::to_string(table->columns.size()) +
+            " columnas y se dieron " + std::to_string(n.values.size()) + " valores", table->name);
+        return;
+      }
+
+      for (std::size_t i = 0; i < n.values.size(); ++i) {
+        if (n.values[i]->kind() != NodeKind::LITERAL) continue;
+        const auto& lit = static_cast<const LiteralNode&>(*n.values[i]);
+        const auto& col = table->columns[i];
+        const bool ok = lit.literalType == col.type ||
+                        (col.type == DataType::FLOAT && lit.literalType == DataType::INT);
+        if (!ok) {
+          addError(lit.line, lit.column, SemanticErrorKind::TYPE_MISMATCH,
+              "No se puede asignar " + toString(lit.literalType) + " a la columna " +
+              col.name + " (" + toString(col.type) + ")", col.name);
+        }
+      }
+    }
+
     void visit(TableRefNode& n) override {
       if (!catalog.findTable(n.tableName)) {
         addError(n.line, n.column, SemanticErrorKind::TABLE_NOT_FOUND, 
@@ -162,6 +202,13 @@ namespace sem {
   };
 
   bool SemanticAnalyzer::analyze(SelectStmtNode& ast) {
+    diags.clear();
+    SemanticVisitor visitor(catalog, diags);
+    ast.accept(visitor);
+    return !hasErrors();
+  }
+  
+  bool SemanticAnalyzer::analyze(InsertStmtNode& ast) {
     diags.clear();
     SemanticVisitor visitor(catalog, diags);
     ast.accept(visitor);

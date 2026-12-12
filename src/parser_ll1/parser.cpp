@@ -24,6 +24,11 @@ Terminal terminalFromToken(TokenType type) {
         case TokenType::SEMICOLON:       return Terminal::SEMI;
         case TokenType::STAR:            return Terminal::STAR;
         case TokenType::TOKEN_EOF:       return Terminal::END;
+        case TokenType::KEYWORD_INSERT:  return Terminal::INSERT;
+        case TokenType::KEYWORD_INTO:    return Terminal::INTO;
+        case TokenType::KEYWORD_VALUES:  return Terminal::VALUES;
+        case TokenType::LEFT_PAREN:      return Terminal::LPAREN;
+        case TokenType::RIGHT_PAREN:     return Terminal::RPAREN;
     }
     return Terminal::END;
 }
