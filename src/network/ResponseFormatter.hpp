@@ -78,13 +78,20 @@ inline std::string formatSQLResponse(const db::sql::SQLResponse& resp) {
     msStream << std::fixed << std::setprecision(3) << res.elapsedMs;
     const std::string msStr = msStream.str();
 
+    const std::size_t reported = res.message.empty() ? res.rows.size() : res.affectedRows;
     std::string out;
     out.reserve(256 + res.rows.size() * 64);
     out += "OK ";
-    out += std::to_string(res.rows.size());
+    out += std::to_string(reported);
     out += ' ';
     out += msStr;
     out += '\n';
+    
+    if (!res.message.empty()) {               // respuesta de INSERT: sin tabla
+        out += res.message;
+        out += " -- Plan: " + res.executionPlan + " | Tiempo: " + msStr + " ms\n";
+        return out;
+    }
 
     if (!res.columnNames.empty()) {
         std::vector<std::size_t> widths(res.columnNames.size(), 0);

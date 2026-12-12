@@ -101,10 +101,10 @@ TEST_CASE(e6_index_scan_uses_btree_for_pk_and_and_chains_never_or) {
     const db::sql::SQLEngine seqEngine(fix.catalog, false);
 
     // Solo estudiantes (PK id) y cursos (PK codigo) tienen indice; logs no.
-    EXPECT_EQ(indexedEngine.diskIndexes().size(), 2U);
-    EXPECT_TRUE(indexedEngine.diskIndexes().count("estudiantes") == 1U);
-    EXPECT_TRUE(indexedEngine.diskIndexes().count("cursos") == 1U);
-    EXPECT_TRUE(indexedEngine.diskIndexes().count("logs") == 0U);
+    EXPECT_EQ(indexedEngine.indexCount(), 2U);
+    EXPECT_TRUE(indexedEngine.hasIndex("estudiantes"));
+    EXPECT_TRUE(indexedEngine.hasIndex("cursos"));
+    EXPECT_TRUE(!indexedEngine.hasIndex("logs"));
 
     // 1. Igualdad directa por PK y en cadena AND -> usa Index Scan (B-Tree, disco)
     const std::vector<std::string> indexedQueries = {

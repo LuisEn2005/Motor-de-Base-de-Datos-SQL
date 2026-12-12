@@ -18,6 +18,8 @@
 #include "QueryExecutor.hpp"
 
 #include "../storage/RecordManager.hpp"
+#include "InsertExecutor.hpp"
+#include "TableRegistry.hpp"
 
 #include <exception>
 #include <sstream>
@@ -44,9 +46,7 @@ public:
                        bool enableDiskIndexes = true,
                        std::size_t indexDegree = 64)
         : catalog_(std::move(catalog))
-        , diskIndexes_(enableDiskIndexes
-                           ? index::buildTableIndexes(catalog_, indexDegree)
-                           : index::TableIndexMap{})
+        , registry_(catalog_, enableDiskIndexes, indexDegree)
         , parseTable_(ll1::defaultParseTable())
     {}
 
@@ -91,8 +91,12 @@ public:
     }
 
     // Acceso de solo lectura al catalogo (para agregar tablas en runtime)
-    sem::CatalogManager& catalog() { return catalog_; }
-    const index::TableIndexMap& diskIndexes() const noexcept { return diskIndexes_; }
+    sem::CatalogManager     catalog_;
+    TableRegistry           registry_;
+    storage::RecordManager* records_{nullptr};
+
+    std::size_t indexCount() const { return registry_.indexCount(); }
+    bool hasIndex(const std::string& table) const { return registry_.hasIndex(table); }
 
 private:
     SQLResponse run(const std::string& sql, const char*& stage) const
@@ -145,19 +149,22 @@ private:
             return resp;
         }
 
-        if (built.insert) {                       // TODO A3: ejecutar el INSERT
-            stage = "Ejecucion";
-            resp.stage    = "Ejecucion";
-            resp.errorMsg = "INSERT validado, ejecucion pendiente (A3)";
-            return resp;
-        }
-
         // ── 5. EJECUCIÓN ───────────────────────────────────────
         stage = "Ejecucion";
-        const QueryExecutor executor = records_
-            ? QueryExecutor(catalog_, *records_, index_, indexedColumn_)
-            : QueryExecutor(catalog_, &diskIndexes_);
-        resp.result = executor.execute(*built.select);
+        if (built.insert) {
+            if (records_) {
+                resp.stage    = "Ejecucion";
+                resp.errorMsg = "INSERT no esta soportado en el modo demo en memoria";
+                return resp;
+            }
+            const InsertExecutor executor(catalog_, registry_);
+            resp.result = executor.execute(*built.insert);
+        } else {
+            const QueryExecutor executor = records_
+                ? QueryExecutor(catalog_, *records_, index_, indexedColumn_)
+                : QueryExecutor(catalog_, &registry_);
+            resp.result = executor.execute(*built.select);
+        }
 
         if (!resp.result.ok) {
             resp.stage    = "Ejecucion";
@@ -169,9 +176,7 @@ private:
         return resp;
     }
 
-    sem::CatalogManager      catalog_;
     index::TableIndexMap     diskIndexes_;
-    storage::RecordManager*  records_{nullptr};
     const index::BTree*      index_{nullptr};
     std::string              indexedColumn_{"id"};
     const ll1::ParseTable&   parseTable_;

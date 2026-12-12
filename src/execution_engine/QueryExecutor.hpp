@@ -21,7 +21,7 @@
 #include "../storage/Tuple.hpp"
 #include "../index/BTree.hpp"
 #include "../index/KeyExtractor.hpp"
-#include "../index/TableIndex.hpp"
+#include "TableRegistry.hpp"
 
 #include <charconv>
 #include <chrono>
@@ -30,6 +30,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <shared_mutex>
 
 namespace db::sql {
 
@@ -46,6 +47,8 @@ struct QueryResult {
     std::string               executionPlan; // "Index Scan (B-Tree)" o "Full Table Scan"
     std::size_t               pageAccesses = 0;
     double                    elapsedMs = 0.0;
+    std::size_t               affectedRows = 0;   // INSERT: filas afectadas
+    std::string               message;            // INSERT: texto para el cliente
 };
 
 // Convierte un Value a texto para mostrar. FLOAT usa la representacion
@@ -97,8 +100,8 @@ class QueryExecutor {
 public:
     // Modo DISCO: las tablas se leen de TableInfo::storage (con indice B-Tree opcional).
     explicit QueryExecutor(const sem::CatalogManager& catalog,
-                           const index::TableIndexMap* diskIndexes = nullptr)
-        : catalog_(catalog), diskIndexes_(diskIndexes) {}
+                           const TableRegistry* registry = nullptr)
+        : catalog_(catalog), registry_(registry) {}
 
     // Modo LEGACY: tabla unica en memoria + indice opcional.
     QueryExecutor(const sem::CatalogManager& catalog,
@@ -151,14 +154,16 @@ public:
         };
 
         if (records_ == nullptr) {
+            // A4: lectores concurrentes; un INSERT sobre esta tabla espera a que terminemos.
+            TableRuntime* runtime = registry_ ? registry_->find(table->name) : nullptr;
+            std::shared_lock<std::shared_mutex> readLock;
+            if (runtime) readLock = std::shared_lock<std::shared_mutex>(runtime->mutex);
+
             std::optional<std::int64_t> key;
             const index::TableIndex* tableIndex = nullptr;
-            if (diskIndexes_ != nullptr && where) {
-                const auto it = diskIndexes_->find(table->name);
-                if (it != diskIndexes_->end()) {
-                    tableIndex = &it->second;
-                    key = extractIndexKey(where, tableIndex->columnName);
-                }
+            if (runtime && registry_->useIndexes() && runtime->index && where) {
+                tableIndex = &*runtime->index;
+                key = extractIndexKey(where, tableIndex->columnName);
             }
 
             if (key && tableIndex != nullptr) {
@@ -168,7 +173,7 @@ public:
                 if (found.found) {
                     if (auto rec = storage::TableScanner::readRecord(table->storage, found.rowId)) {
                         ++result.pageAccesses;
-                        consider(rec->tuple);   // el WHERE completo se re-evalua
+                        consider(rec->tuple);
                     }
                 }
             } else {
@@ -208,7 +213,7 @@ public:
 
 private:
     const sem::CatalogManager&     catalog_;
-    const index::TableIndexMap*    diskIndexes_{nullptr};
+    const TableRegistry*           registry_{nullptr};
     const storage::RecordManager*  records_{nullptr};
     const index::BTree*            index_{nullptr};
     std::string                    indexedColumn_{"id"};
