@@ -140,7 +140,8 @@ int main(int argc, char* argv[]) {
 
     std::cout << "db_server escuchando en " << config.host << ":" << server.port()
               << " | catalogo: " << catalogPath << " (" << tableCount << " tablas)"
-              << " | indices B-Tree: " << engine.indexCount()
+              << " | indices B+Tree: " << engine.indexCount()
+              << " (" << engine.loadedIndexCount() << " cargados de disco)"
               << " | max_clients: " << config.maxClients << '\n'
               << "Presione Ctrl+C para apagar ordenadamente." << std::endl;
 

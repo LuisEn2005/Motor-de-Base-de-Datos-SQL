@@ -232,7 +232,8 @@ public:
 
             IndexRange range;
             const index::TableIndex* tableIndex = nullptr;
-            if (runtime && registry_->useIndexes() && runtime->index && where) {
+            if (runtime && registry_->useIndexes() && runtime->index && where &&
+                runtime->indexIsFresh()) {
                 tableIndex = &*runtime->index;
                 range = extractIndexRange(where, tableIndex->columnName);
             }

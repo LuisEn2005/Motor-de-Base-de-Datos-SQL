@@ -54,6 +54,11 @@ public:
         // 2) Seccion critica: un solo escritor, sin lectores.
         std::unique_lock<std::shared_mutex> lock(rt->mutex);
 
+        if (!rt->dataUnchanged()) {
+            rt->index.reset();
+            rt->writer.reset();
+            rt->indexRebuildTried = false;
+        }
         ensureWriter(*table, *rt);
 
         // Indice a demanda: tabla que no tenia archivo (o no lo habia podido construir).
@@ -98,7 +103,8 @@ public:
                 throw;
             }
         }
-
+        
+        rt->knownFp = index::fingerprintOf(table->storage);   // nuestra propia escritura no es "externa"
         result.ok = true;
         result.affectedRows = 1;
         result.executionPlan = "Insert (disco)";

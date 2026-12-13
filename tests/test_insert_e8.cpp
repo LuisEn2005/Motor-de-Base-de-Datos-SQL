@@ -18,10 +18,16 @@
 #include <thread>
 #include <vector>
 #include <set>
+#include <chrono>
 
 namespace {
 
 using storage::Tuple;
+
+struct DirGuard {
+    std::filesystem::path dir;
+    ~DirGuard() { std::error_code ec; std::filesystem::remove_all(dir, ec); }
+};
 
 const char* const kSchema =
     "table_name,column_name,data_type,is_primary_key\n"
@@ -121,19 +127,6 @@ TEST_CASE(insert_from_one_client_is_visible_to_another_client_over_tcp) {
         EXPECT_TRUE(roundTrip(c2.get(), "SELECT * FROM productos;").rfind("OK 3 ", 0) == 0);
     }
     server.stop();
-}
-
-TEST_CASE(inserted_rows_survive_an_engine_restart) {
-    InsertFixture f;
-    EXPECT_TRUE(f.q("INSERT INTO productos VALUES (7, 'Persistente', 9.0, FALSE);").ok);
-
-    // "Reinicio": un motor nuevo sobre los mismos archivos (reconstruye el indice escaneando).
-    db::sql::SQLEngine restarted(InsertFixture::makeCatalog(f.dir), true, 8);
-    const auto r = restarted.query("SELECT nombre FROM productos WHERE id = 7;");
-    EXPECT_TRUE(r.ok);
-    EXPECT_EQ(r.result.rows.size(), 1U);
-    EXPECT_EQ(r.result.rows[0].columns[0].second, std::string("Persistente"));
-    EXPECT_EQ(r.result.executionPlan, std::string("Index Scan (B+Tree, disco)"));
 }
 
 TEST_CASE(duplicate_primary_key_is_rejected_with_and_without_index) {
@@ -261,4 +254,90 @@ TEST_CASE(range_selects_stay_consistent_while_inserting) {
     const auto all = engine.query("SELECT id FROM productos WHERE id >= 1000 AND id < 1400;");
     EXPECT_EQ(all.result.executionPlan, std::string("Index Range Scan (B+Tree, disco)"));
     EXPECT_EQ(all.result.rows.size(), 400U);
+}
+
+TEST_CASE(index_survives_clean_restart_and_is_rebuilt_when_the_data_file_changes) {
+    DirGuard guard{InsertFixture::populate(InsertFixture::makeDir())};
+    const auto& dir = guard.dir;
+    {
+        db::sql::SQLEngine first(InsertFixture::makeCatalog(dir), true, 8);
+        EXPECT_TRUE(!first.indexLoadedFromDisk("productos"));     // primer arranque: se construye
+        EXPECT_TRUE(first.query("INSERT INTO productos VALUES (7, 'Persistente', 9.0, FALSE);").ok);
+    }   // apagado limpio: checkpoint de los indices
+
+    {
+        db::sql::SQLEngine second(InsertFixture::makeCatalog(dir), true, 8);
+        EXPECT_TRUE(second.indexLoadedFromDisk("productos"));     // cargado del .idx, sin escanear
+        const auto r = second.query("SELECT nombre FROM productos WHERE id = 7;");
+        EXPECT_TRUE(r.ok);
+        EXPECT_EQ(r.result.rows.size(), 1U);
+        EXPECT_EQ(r.result.rows[0].columns[0].second, std::string("Persistente"));
+        EXPECT_EQ(r.result.executionPlan, std::string("Index Scan (B+Tree, disco)"));
+        EXPECT_TRUE(second.query("INSERT INTO productos VALUES (8, 'Otra', 1.0, TRUE);").ok);
+    }
+
+    // Alguien modifica el .dat por fuera del servidor: la huella ya no coincide.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    {
+        storage::RecordManager rm((dir / "productos.dat").string());
+        rm.insert(Tuple{std::int64_t{99}, std::string("externo"), 1.0, true});
+    }
+    {
+        db::sql::SQLEngine third(InsertFixture::makeCatalog(dir), true, 8);
+        EXPECT_TRUE(!third.indexLoadedFromDisk("productos"));     // se reconstruyo
+        const auto r = third.query("SELECT nombre FROM productos WHERE id = 99;");
+        EXPECT_EQ(r.result.rows.size(), 1U);
+        EXPECT_EQ(r.result.executionPlan, std::string("Index Scan (B+Tree, disco)"));
+        EXPECT_EQ(third.query("SELECT id FROM productos WHERE id >= 7;").result.rows.size(), 3U);
+    }
+}
+
+TEST_CASE(stale_index_is_ignored_when_the_data_file_is_replaced_underneath) {
+    DirGuard guard{InsertFixture::populate(InsertFixture::makeDir())};
+    const auto& dir = guard.dir;
+    db::sql::SQLEngine engine(InsertFixture::makeCatalog(dir), true, 8);
+    EXPECT_TRUE(engine.hasIndex("productos"));
+
+    // Como un db_seed con el servidor encendido: el .dat se regenera por fuera.
+    std::filesystem::remove(dir / "productos.dat");
+    {
+        storage::RecordManager rm((dir / "productos.dat").string());
+        for (int i = 1; i <= 50; ++i) {
+            rm.insert(Tuple{std::int64_t{i}, std::string("nuevo"), 1.0, true});
+        }
+    }
+
+    const auto r = engine.query("SELECT nombre FROM productos WHERE id = 40;");
+    EXPECT_TRUE(r.ok);
+    EXPECT_EQ(r.result.rows.size(), 1U);                                   // no se pierde la fila
+    EXPECT_EQ(r.result.executionPlan, std::string("Full Table Scan (disco)"));
+
+    // El INSERT descarta el indice y el escritor viejos y trabaja sobre el archivo nuevo.
+    EXPECT_TRUE(engine.query("INSERT INTO productos VALUES (51, 'x', 1.0, TRUE);").ok);
+    EXPECT_TRUE(!engine.query("INSERT INTO productos VALUES (40, 'x', 1.0, TRUE);").ok);
+    EXPECT_EQ(engine.query("SELECT id FROM productos;").result.rows.size(), 51U);
+    const auto again = engine.query("SELECT nombre FROM productos WHERE id = 51;");
+    EXPECT_EQ(again.result.rows.size(), 1U);
+    EXPECT_EQ(again.result.executionPlan, std::string("Index Scan (B+Tree, disco)"));
+}
+
+TEST_CASE(clean_shutdown_does_not_bless_a_stale_index) {
+    DirGuard guard{InsertFixture::populate(InsertFixture::makeDir())};
+    const auto& dir = guard.dir;
+    {
+        db::sql::SQLEngine engine(InsertFixture::makeCatalog(dir), true, 8);
+        std::filesystem::remove(dir / "productos.dat");
+        {
+            storage::RecordManager rm((dir / "productos.dat").string());
+            for (int i = 1; i <= 50; ++i) {
+                rm.insert(Tuple{std::int64_t{i}, std::string("nuevo"), 1.0, true});
+            }
+        }
+    }   // apagado ordenado: NO debe sellar el indice viejo con la huella nueva
+
+    db::sql::SQLEngine again(InsertFixture::makeCatalog(dir), true, 8);
+    EXPECT_TRUE(!again.indexLoadedFromDisk("productos"));                  // se reconstruyo
+    const auto r = again.query("SELECT nombre FROM productos WHERE id = 40;");
+    EXPECT_EQ(r.result.rows.size(), 1U);
+    EXPECT_EQ(r.result.executionPlan, std::string("Index Scan (B+Tree, disco)"));
 }

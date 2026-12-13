@@ -17,6 +17,7 @@ main
 *.bin
 *.log
 *.ibd
+*.idx
 
 # Archivos temporales y de depuración
 *.tmp

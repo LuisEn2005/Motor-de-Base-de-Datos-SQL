@@ -97,6 +97,8 @@ public:
 
     std::size_t indexCount() const { return registry_.indexCount(); }
     bool hasIndex(const std::string& table) const { return registry_.hasIndex(table); }
+    bool indexLoadedFromDisk(const std::string& table) const { return registry_.indexLoadedFromDisk(table); }
+    std::size_t loadedIndexCount() const { return registry_.loadedIndexCount(); }
 
 private:
     SQLResponse run(const std::string& sql, const char*& stage) const
