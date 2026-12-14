@@ -42,7 +42,7 @@ visible**: cada conexión, desconexión y cierre de sesión se registra ahí.
 
 Otras opciones: `./db_server --port 6000 --max-clients 10`.
 
-## 2. LA PRUEBA DEL PROFESOR: INSERT en un cliente, SELECT en otro
+## 2. PRUEBA O DEMOSTRACIÓN: INSERT en un cliente, SELECT en otro
 
 Cada invocación con `-c` abre una **conexión distinta**, así que son dos clientes.
 
