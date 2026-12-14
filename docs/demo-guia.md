@@ -10,7 +10,6 @@ clientes. Los resultados de las consultas de lectura se validaron contra los dat
 ## 0. Preparación (una vez)
 
 ```bash
-pkill -INT db_server; sleep 1    # si hubiera un servidor viejo, apagarlo ordenadamente
 make clean
 make server client seed          # compila desde cero
 ./db_seed                        # estudiantes: 1200 filas, cursos: 1000, matriculas: 1500
@@ -22,10 +21,9 @@ make asan                        # sin errores de memoria
 **Rutina de demo segura** (repetirla antes de empezar cada ensayo o exposición):
 
 ```bash
-pkill -INT db_server; sleep 1    # 1. servidor APAGADO
-./db_seed                        # 2. datos limpios (borra lo insertado en ensayos anteriores)
-rm -f data/tables/*.idx          # 3. opcional: fuerza reconstruir los índices
-./db_server                      # 4. debe decir "(0 cargados de disco)"
+./db_seed                        # 1. datos limpios (borra lo insertado en ensayos anteriores)
+rm -f data/tables/*.idx          # 2. opcional: fuerza reconstruir los índices
+./db_server                      # 3. debe decir "(0 cargados de disco)"
 ```
 
 Nunca ejecutar `./db_seed` con el servidor encendido.
